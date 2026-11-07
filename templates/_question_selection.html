@@ -1,0 +1,89 @@
+{# Selection bar + Create Quiz / Add to Quiz / Delete-warning modals.
+   Requires css/question-selection.css and js/question-selection.js (QuestionSelection.init).
+   Set qs_show_sheet = true before including to show the Generate Sheet button. #}
+<div class="qs-bar" id="qsBar">
+    <div class="qs-info"><span id="qsCount">0</span> question(s) selected</div>
+    <div class="qs-actions">
+        <button type="button" class="qs-btn qs-btn-create" id="qsCreateQuizBtn">📝 Create Quiz</button>
+        <button type="button" class="qs-btn qs-btn-add" id="qsAddToQuizBtn">➕ Add to Quiz</button>
+        {% if qs_show_sheet %}
+        <button type="button" class="qs-btn qs-btn-sheet" id="qsGenerateSheetBtn">📄 Generate Sheet</button>
+        {% endif %}
+        <button type="button" class="qs-btn qs-btn-delete" id="qsDeleteBtn">🗑️ Delete</button>
+    </div>
+</div>
+
+<div class="qs-modal" id="qsCreateQuizModal">
+    <div class="qs-modal-content">
+        <div class="qs-modal-header">
+            <button type="button" class="qs-close" data-qs-close>&times;</button>
+            <h2>Create New Quiz</h2>
+            <p id="qsCreateQuizInfo"></p>
+        </div>
+        <form id="qsCreateQuizForm">
+            <div class="qs-field">
+                <label for="qsQuizTitle">Quiz Title *</label>
+                <input type="text" id="qsQuizTitle" placeholder="e.g., Algebra Basics" required>
+            </div>
+            <div class="qs-field">
+                <label for="qsQuizDescription">Description</label>
+                <textarea id="qsQuizDescription" placeholder="Enter quiz description (optional)"></textarea>
+            </div>
+            <div class="qs-field">
+                <label for="qsQuizTopic">Topic</label>
+                <input type="text" id="qsQuizTopic" placeholder="e.g., Algebra">
+            </div>
+            <div class="qs-field">
+                <label for="qsQuizSubtopic">Subtopic</label>
+                <input type="text" id="qsQuizSubtopic" placeholder="e.g., Linear Equations">
+            </div>
+            <div class="qs-field">
+                <label for="qsQuizLevel">Level</label>
+                <input type="text" id="qsQuizLevel" placeholder="e.g. DX, GHI">
+            </div>
+            <div class="qs-field">
+                <label class="qs-check-label">
+                    <input type="checkbox" id="qsPropagate" style="width:auto;margin:0;">
+                    Propagate topic, subtopic &amp; level to all selected questions
+                </label>
+            </div>
+            <div class="qs-footer">
+                <button type="button" class="qs-btn qs-btn-cancel" data-qs-close>Cancel</button>
+                <button type="submit" class="qs-btn qs-btn-create">Create Quiz</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="qs-modal" id="qsAddToQuizModal">
+    <div class="qs-modal-content">
+        <div class="qs-modal-header">
+            <button type="button" class="qs-close" data-qs-close>&times;</button>
+            <h2>Add to Quiz</h2>
+            <p id="qsAddToQuizInfo"></p>
+        </div>
+        <form id="qsAddToQuizForm">
+            <div class="qs-field">
+                <label for="qsTargetQuizId">Quiz ID *</label>
+                <input type="number" id="qsTargetQuizId" placeholder="e.g., 42" required min="1">
+            </div>
+            <div class="qs-footer">
+                <button type="button" class="qs-btn qs-btn-cancel" data-qs-close>Cancel</button>
+                <button type="submit" class="qs-btn qs-btn-add">Add to Quiz</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="qs-modal" id="qsDeleteWarnModal">
+    <div class="qs-modal-content">
+        <div class="qs-modal-header">
+            <button type="button" class="qs-close" data-qs-close>&times;</button>
+            <h2 style="color:#c0392b;">&#x26D4; Cannot Delete</h2>
+        </div>
+        <p id="qsDeleteWarnMsg" style="white-space:pre-line;line-height:1.7;font-size:0.92em;margin:0;"></p>
+        <div class="qs-footer">
+            <button type="button" class="qs-btn qs-btn-cancel" data-qs-close>Close</button>
+        </div>
+    </div>
+</div>

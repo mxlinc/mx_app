@@ -334,47 +334,10 @@
             display: block;
         }
 
-        .selection-bar {
-            background: #e3f2fd;
-            padding: 15px 20px;
-            margin-bottom: 20px;
-            border-radius: 6px;
-            display: none;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 15px;
-        }
-
-        .selection-bar.show {
-            display: flex;
-        }
-
-        .selection-info {
-            font-weight: 600;
-            color: #1976d2;
-        }
-
-        .btn-create-quiz {
-            background: #4caf50;
-            color: white;
-        }
-
-        .btn-create-quiz:hover {
-            background: #45a049;
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(76, 175, 80, 0.3);
-        }
-
-        .btn-delete {
-            background: #f44336;
-            color: white;
-        }
-
-        .btn-delete:hover {
-            background: #da190b;
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(244, 67, 54, 0.3);
+        .error-message.success {
+            background: #e8f5e9;
+            border-left-color: #4caf50;
+            color: #2e7d32;
         }
 
         .btn-resync {
@@ -403,143 +366,6 @@
             width: 18px;
             height: 18px;
             cursor: pointer;
-        }
-
-        /* Modal styles */
-        .modal {
-            display: none;
-            position: fixed;
-            z-index: 1000;
-            left: 0;
-            top: 0;
-            width: 100%;
-            height: 100%;
-            background-color: rgba(0, 0, 0, 0.5);
-            animation: fadeIn 0.3s ease;
-        }
-
-        .modal.show {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
-
-        @keyframes fadeIn {
-            from { opacity: 0; }
-            to { opacity: 1; }
-        }
-
-        .modal-content {
-            background-color: white;
-            padding: 30px;
-            border-radius: 8px;
-            width: 90%;
-            max-width: 500px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-            animation: slideUp 0.3s ease;
-        }
-
-        @keyframes slideUp {
-            from {
-                transform: translateY(50px);
-                opacity: 0;
-            }
-            to {
-                transform: translateY(0);
-                opacity: 1;
-            }
-        }
-
-        .modal-header {
-            margin-bottom: 20px;
-        }
-
-        .modal-header h2 {
-            font-size: 1.5em;
-            color: #333;
-            margin-bottom: 5px;
-        }
-
-        .modal-header p {
-            color: #666;
-            font-size: 0.9em;
-        }
-
-        .close-btn {
-            float: right;
-            font-size: 1.5em;
-            color: #999;
-            cursor: pointer;
-            background: none;
-            border: none;
-            padding: 0;
-            width: 30px;
-            height: 30px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        .close-btn:hover {
-            color: #333;
-        }
-
-        .form-group {
-            margin-bottom: 20px;
-        }
-
-        .form-group label {
-            display: block;
-            margin-bottom: 8px;
-            font-weight: 600;
-            color: #333;
-        }
-
-        .form-group input,
-        .form-group textarea {
-            width: 100%;
-            padding: 10px 12px;
-            border: 2px solid #e0e0e0;
-            border-radius: 6px;
-            font-size: 1em;
-            font-family: inherit;
-            transition: border-color 0.3s;
-        }
-
-        .form-group input:focus,
-        .form-group textarea:focus {
-            outline: none;
-            border-color: #4c51bf;
-        }
-
-        .form-group textarea {
-            resize: vertical;
-            min-height: 80px;
-        }
-
-        .modal-footer {
-            display: flex;
-            gap: 10px;
-            justify-content: flex-end;
-            margin-top: 25px;
-        }
-
-        .btn-cancel {
-            background: #ecf0f1;
-            color: #333;
-        }
-
-        .btn-cancel:hover {
-            background: #d5dbdb;
-        }
-
-        .btn-create {
-            background: #4caf50;
-            color: white;
-        }
-
-        .btn-create:hover {
-            background: #45a049;
         }
 
         @media (max-width: 768px) {
@@ -590,6 +416,8 @@
         }
     </style>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/question-selection.css') }}">
+    <script src="{{ url_for('static', filename='js/question-selection.js') }}"></script>
 </head>
 <body>
   {% set page_title = 'Question Bank' %}
@@ -598,17 +426,8 @@
 
         <div class="error-message" id="errorMessage"></div>
 
-        <div class="selection-bar" id="selectionBar">
-            <div class="selection-info">
-                <span id="selectedCount">0</span> question(s) selected
-            </div>
-            <div style="display: flex; gap: 10px;">
-                <button class="btn-create-quiz" onclick="openCreateQuizModal()">📝 Create Quiz</button>
-                <button class="btn-create-quiz" style="background:#1565c0" onclick="openAddToQuizModal()">➕ Add to Quiz</button>
-                <button class="btn-create-quiz" style="background:#2e7d32" onclick="generateSheet()">📄 Generate Sheet</button>
-                <button class="btn-delete" onclick="deleteSelectedQuestions()">🗑️ Delete</button>
-            </div>
-        </div>
+        {% set qs_show_sheet = true %}
+        {% include '_question_selection.html' %}
 
         <div class="filter-section">
             <div class="filter-group">
@@ -675,90 +494,9 @@
         </div>
     </div>
 
-    <!-- Create Quiz Modal -->
-    <div class="modal" id="createQuizModal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <button class="close-btn" onclick="closeCreateQuizModal()">&times;</button>
-                <h2>Create New Quiz</h2>
-                <p id="modalQuestionsInfo"></p>
-            </div>
-            <form onsubmit="submitCreateQuiz(event)">
-                <div class="form-group">
-                    <label for="quizTitle">Quiz Title *</label>
-                    <input type="text" id="quizTitle" placeholder="e.g., Algebra Basics" required>
-                </div>
-                <div class="form-group">
-                    <label for="quizDescription">Description</label>
-                    <textarea id="quizDescription" placeholder="Enter quiz description (optional)"></textarea>
-                </div>
-                <div class="form-group">
-                    <label for="quizTopic">Topic</label>
-                    <input type="text" id="quizTopic" placeholder="e.g., Algebra">
-                </div>
-                <div class="form-group">
-                    <label for="quizSubtopic">Subtopic</label>
-                    <input type="text" id="quizSubtopic" placeholder="e.g., Linear Equations">
-                </div>
-                <div class="form-group">
-                    <label for="quizLevel">Level</label>
-                    <input type="text" id="quizLevel" placeholder="e.g. DX, GHI">
-                </div>
-                <div class="form-group">
-                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                        <input type="checkbox" id="propagateToQuestions" style="width:auto;margin:0;">
-                        Propagate topic, subtopic &amp; level to all selected questions
-                    </label>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-cancel" onclick="closeCreateQuizModal()">Cancel</button>
-                    <button type="submit" class="btn-create">Create Quiz</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- Add to Quiz Modal -->
-    <div class="modal" id="addToQuizModal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <button class="close-btn" onclick="closeAddToQuizModal()">&times;</button>
-                <h2>Add to Quiz</h2>
-                <p id="addToQuizInfo"></p>
-            </div>
-            <form onsubmit="submitAddToQuiz(event)">
-                <div class="form-group">
-                    <label for="targetQuizId">Quiz ID *</label>
-                    <input type="number" id="targetQuizId" placeholder="e.g., 42" required min="1">
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-cancel" onclick="closeAddToQuizModal()">Cancel</button>
-                    <button type="submit" class="btn-create">Add to Quiz</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- Delete Warning Modal -->
-    <div class="modal" id="deleteWarnModal">
-        <div class="modal-content" style="max-width:500px;">
-            <div class="modal-header">
-                <button class="close-btn" onclick="document.getElementById('deleteWarnModal').classList.remove('show')">&times;</button>
-                <h2 style="color:#c0392b;">&#x26D4; Cannot Delete</h2>
-            </div>
-            <div style="padding:0 0 8px;">
-                <p id="deleteWarnMsg" style="white-space:pre-line;line-height:1.7;font-size:0.92em;margin:0;"></p>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-cancel" onclick="document.getElementById('deleteWarnModal').classList.remove('show')">Close</button>
-            </div>
-        </div>
-    </div>
-
     <script>
         let currentPage = 1;
         let totalPages = 1;
-        let selectedQuestions = new Set();
         let isLoadingPage = false; // Flag to prevent onchange during page load
 
         // Read ids from URL if present (e.g. navigated from quiz list)
@@ -766,6 +504,13 @@
 
         // Load topics on page load
         document.addEventListener('DOMContentLoaded', function() {
+            QuestionSelection.init({
+                notify: (message, isError) => isError ? showError(message) : showSuccess(message),
+                onChange: count => {
+                    if (count === 0) document.getElementById('selectAllCheckbox').checked = false;
+                },
+                onDone: () => setTimeout(() => loadQuestions(currentPage), 1000),
+            });
             loadQuestions(1);
             loadResyncCount();
         });
@@ -903,9 +648,7 @@
                 const typeClass = `type-${question.type.toLowerCase()}`;
                 const typeBadge = `<span class="type-badge ${typeClass}">${question.type}</span>`;
                 
-                // Check if this question is in the selectedQuestions set
-                const isSelected = selectedQuestions.has(question.id);
-                console.log(`Question ${question.id}: isSelected=${isSelected}, selectedSet=${Array.from(selectedQuestions)}`);
+                const isSelected = QuestionSelection.has(question.id);
                 
                 row.innerHTML = `
                     <td class="checkbox-col">
@@ -928,8 +671,7 @@
                 
                 tbody.appendChild(row);
             });
-            
-            console.log('Table rendered. Current selections:', selectedQuestions);
+
         }
 
         function updateSelectedQuestions() {
@@ -937,19 +679,10 @@
             if (isLoadingPage) {
                 return;
             }
-            
+
             // Only touch IDs visible on this page — preserve other pages' selections
             const checkboxes = document.querySelectorAll('#questionsTable input[type="checkbox"]');
-            checkboxes.forEach(checkbox => {
-                const id = parseInt(checkbox.value);
-                if (checkbox.checked) {
-                    selectedQuestions.add(id);
-                } else {
-                    selectedQuestions.delete(id);
-                }
-            });
-            
-            updateSelectionUI();
+            checkboxes.forEach(checkbox => QuestionSelection.set(checkbox.value, checkbox.checked));
         }
 
         function toggleSelectAll(checkbox) {
@@ -958,175 +691,6 @@
                 cb.checked = checkbox.checked;
             });
             updateSelectedQuestions();
-        }
-
-        function updateSelectionUI() {
-            const count = selectedQuestions.size;
-            const selectionBar = document.getElementById('selectionBar');
-            
-            if (count === 0) {
-                selectionBar.classList.remove('show');
-                document.getElementById('selectAllCheckbox').checked = false;
-            } else {
-                selectionBar.classList.add('show');
-                document.getElementById('selectedCount').textContent = count;
-            }
-        }
-
-        function generateSheet() {
-            if (selectedQuestions.size === 0) {
-                showError('Please select at least one question');
-                return;
-            }
-            const ids = Array.from(selectedQuestions).join(',');
-            window.location.href = `/question/generate-sheet?ids=${ids}`;
-        }
-
-        function openCreateQuizModal() {
-            console.log('openCreateQuizModal called. Selected:', selectedQuestions);
-            if (selectedQuestions.size === 0) {
-                showError('Please select at least one question');
-                return;
-            }
-            
-            document.getElementById('modalQuestionsInfo').textContent = 
-                `Creating quiz with ${selectedQuestions.size} question(s)`;
-            document.getElementById('createQuizModal').classList.add('show');
-        }
-
-        function closeCreateQuizModal() {
-            document.getElementById('createQuizModal').classList.remove('show');
-            // Reset form
-            document.getElementById('quizTitle').value = '';
-            document.getElementById('quizDescription').value = '';
-            document.getElementById('quizTopic').value = '';
-            document.getElementById('quizSubtopic').value = '';
-            document.getElementById('quizLevel').value = '';
-            document.getElementById('propagateToQuestions').checked = false;
-        }
-
-        function openAddToQuizModal() {
-            if (selectedQuestions.size === 0) {
-                showError('Please select at least one question');
-                return;
-            }
-            document.getElementById('addToQuizInfo').textContent =
-                `Adding ${selectedQuestions.size} question(s) to the beginning of the quiz`;
-            document.getElementById('addToQuizModal').classList.add('show');
-        }
-
-        function closeAddToQuizModal() {
-            document.getElementById('addToQuizModal').classList.remove('show');
-            document.getElementById('targetQuizId').value = '';
-        }
-
-        function submitAddToQuiz(event) {
-            event.preventDefault();
-
-            const quizId = document.getElementById('targetQuizId').value.trim();
-            if (!quizId) {
-                showError('Quiz ID is required');
-                return;
-            }
-
-            const data = {
-                quiz_id: parseInt(quizId, 10),
-                question_ids: Array.from(selectedQuestions)
-            };
-
-            const submitBtn = event.target.querySelector('button[type="submit"]');
-            const originalText = submitBtn.textContent;
-            submitBtn.textContent = 'Adding...';
-            submitBtn.disabled = true;
-
-            fetch('/quiz/api/add-questions', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(data)
-            })
-            .then(response => response.json())
-            .then(result => {
-                submitBtn.textContent = originalText;
-                submitBtn.disabled = false;
-
-                if (result.ok) {
-                    closeAddToQuizModal();
-                    showSuccess(result.message || 'Questions added to quiz!');
-                    selectedQuestions.clear();
-                    updateSelectionUI();
-                    setTimeout(() => {
-                        loadQuestions(currentPage);
-                    }, 1000);
-                } else {
-                    showError(result.error || 'Failed to add questions to quiz');
-                }
-            })
-            .catch(error => {
-                submitBtn.textContent = originalText;
-                submitBtn.disabled = false;
-                console.error('Error:', error);
-                showError('Failed to add questions to quiz. Please try again.');
-            });
-        }
-
-        function submitCreateQuiz(event) {
-            event.preventDefault();
-            
-            const title = document.getElementById('quizTitle').value.trim();
-            if (!title) {
-                showError('Quiz title is required');
-                return;
-            }
-            
-            const data = {
-                title: title,
-                description: document.getElementById('quizDescription').value.trim(),
-                topic: document.getElementById('quizTopic').value.trim(),
-                subtopic: document.getElementById('quizSubtopic').value.trim(),
-                level: document.getElementById('quizLevel').value,
-                propagate: document.getElementById('propagateToQuestions').checked,
-                question_ids: Array.from(selectedQuestions)
-            };
-            
-            console.log('Submitting quiz creation:', data);
-            console.log('Selected questions:', selectedQuestions);
-            
-            // Show loading state
-            const submitBtn = event.target.querySelector('button[type="submit"]');
-            const originalText = submitBtn.textContent;
-            submitBtn.textContent = 'Creating...';
-            submitBtn.disabled = true;
-            
-            fetch('/quiz/api/create-quiz', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(data)
-            })
-            .then(response => response.json())
-            .then(result => {
-                submitBtn.textContent = originalText;
-                submitBtn.disabled = false;
-                
-                if (result.ok) {
-                    closeCreateQuizModal();
-                    showSuccess(`Quiz "${data.title}" created!`);
-                    selectedQuestions.clear();
-                    updateSelectionUI();
-                    setTimeout(() => {
-                        loadQuestions(currentPage);
-                    }, 1000);
-                } else {
-                    showError(result.error || 'Failed to create quiz');
-                }
-            })
-            .catch(error => {
-                submitBtn.textContent = originalText;
-                submitBtn.disabled = false;
-                console.error('Error:', error);
-                showError('Failed to create quiz. Please try again.');
-            });
         }
 
         function renderPagination(data) {
@@ -1224,6 +788,7 @@
         function showError(message) {
             const errorDiv = document.getElementById('errorMessage');
             errorDiv.textContent = message;
+            errorDiv.classList.remove('success');
             errorDiv.classList.add('show');
             setTimeout(() => {
                 errorDiv.classList.remove('show');
@@ -1231,67 +796,16 @@
         }
 
         function showSuccess(message) {
-            // You could replace this with a better notification
-            console.log('Success:', message);
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.classList.add('show', 'success');
+            setTimeout(() => {
+                errorDiv.classList.remove('show', 'success');
+            }, 4000);
         }
 
         function hideError() {
             document.getElementById('errorMessage').classList.remove('show');
-        }
-
-        function deleteSelectedQuestions() {
-            if (selectedQuestions.size === 0) {
-                showError('Please select at least one question');
-                return;
-            }
-            
-            const count = selectedQuestions.size;
-            const message = count === 1 
-                ? 'Are you sure you want to delete this question? This action cannot be undone.'
-                : `Are you sure you want to delete ${count} questions? This action cannot be undone.`;
-            
-            if (!confirm(message)) {
-                return;
-            }
-            
-            const data = {
-                question_ids: Array.from(selectedQuestions)
-            };
-            
-            console.log('Deleting questions:', data);
-            
-            const errorDiv = document.getElementById('errorMessage');
-            errorDiv.textContent = 'Deleting...';
-            errorDiv.classList.add('show');
-            
-            fetch('/question/api/delete', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(data)
-            })
-            .then(response => response.json())
-            .then(result => {
-                hideError();
-                
-                if (result.ok) {
-                    showError(`Successfully deleted ${result.deleted_count} question(s)`);
-                    selectedQuestions.clear();
-                    updateSelectionUI();
-                    setTimeout(() => {
-                        loadQuestions(currentPage);
-                    }, 1000);
-                } else {
-                    document.getElementById('deleteWarnMsg').textContent = result.error || 'Failed to delete questions';
-                    document.getElementById('deleteWarnModal').classList.add('show');
-                }
-            })
-            .catch(error => {
-                hideError();
-                console.error('Error:', error);
-                showError('Failed to delete questions. Please try again.');
-            });
         }
 
     </script>

@@ -1,0 +1,124 @@
+/* Shared selection bar + Create Quiz / Add to Quiz / Delete modals.
+   Used by question_list.html and question_bulk_edit.html via _question_selection.html.
+   Classes are qs-prefixed so page/builder-form styles don't collide. */
+
+.qs-bar {
+    display: none;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 15px;
+    background: #e3f2fd;
+    padding: 12px 20px;
+    margin-bottom: 20px;
+    border-radius: 6px;
+}
+
+.qs-bar.show { display: flex; }
+
+.qs-info { font-weight: 600; color: #1976d2; }
+
+.qs-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.qs-btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.95em;
+    font-weight: 600;
+    font-family: inherit;
+    color: white;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.qs-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
+.qs-btn:disabled { opacity: 0.6; cursor: wait; transform: none; box-shadow: none; }
+
+.qs-btn-create { background: #4caf50; }
+.qs-btn-create:hover { background: #45a049; }
+.qs-btn-add { background: #1565c0; }
+.qs-btn-add:hover { background: #0d47a1; }
+.qs-btn-sheet { background: #2e7d32; }
+.qs-btn-sheet:hover { background: #1b5e20; }
+.qs-btn-delete { background: #f44336; }
+.qs-btn-delete:hover { background: #da190b; }
+.qs-btn-cancel { background: #ecf0f1; color: #333; }
+.qs-btn-cancel:hover { background: #d5dbdb; }
+
+.qs-modal {
+    display: none;
+    position: fixed;
+    z-index: 1500;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+}
+
+.qs-modal.show { display: flex; justify-content: center; align-items: center; }
+
+.qs-modal-content {
+    background: white;
+    padding: 30px;
+    border-radius: 8px;
+    width: 90%;
+    max-width: 500px;
+    max-height: 92vh;
+    overflow-y: auto;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    color: #333;
+}
+
+.qs-modal-header { margin-bottom: 20px; }
+.qs-modal-header h2 { font-size: 1.5em; color: #333; margin: 0 0 5px; }
+.qs-modal-header p { color: #666; font-size: 0.9em; margin: 0; }
+
+.qs-close {
+    float: right;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: #999;
+    font-size: 1.5em;
+    cursor: pointer;
+}
+
+.qs-close:hover { color: #333; }
+
+.qs-field { margin-bottom: 20px; }
+
+.qs-field > label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+    font-size: 1em;
+    color: #333;
+}
+
+.qs-field input[type="text"],
+.qs-field input[type="number"],
+.qs-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 2px solid #e0e0e0;
+    border-radius: 6px;
+    font-size: 1em;
+    font-family: inherit;
+}
+
+.qs-field input:focus,
+.qs-field textarea:focus { outline: none; border-color: #4c51bf; box-shadow: none; }
+
+.qs-field textarea { resize: vertical; min-height: 80px; }
+
+.qs-field .qs-check-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.qs-footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 25px; }

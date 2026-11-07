@@ -17,6 +17,7 @@
     <!-- Question rendering styles + shared builder form styles -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/question-templates.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/question-builder-form.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/question-selection.css') }}">
 
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -90,6 +91,34 @@
         }
 
         .bq-item.flash { background: #eaf6ee; box-shadow: 0 0 0 3px #3a9e6e55; }
+        .bq-item.selected { box-shadow: 0 0 0 2px #1976d2; }
+
+        .bq-select { width: 18px; height: 18px; min-width: 18px; cursor: pointer; }
+
+        #selectAllLabel {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 0;
+            color: #a8c4e0;
+            font-size: 0.85rem;
+            font-weight: 500;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+
+        #selectAllLabel:hover { color: white; }
+
+        #selectionWrap {
+            position: sticky;
+            top: 52px;
+            z-index: 99;
+            max-width: 960px;
+            margin: 12px auto 0;
+            padding: 0 16px;
+        }
+
+        #selectionWrap .qs-bar { margin: 0; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
 
         .bq-head {
             display: flex;
@@ -257,9 +286,17 @@
 <div id="topBar">
     <a href="{{ url_for('lms.admin_home_new') }}"><i class="fas fa-arrow-left"></i> Dashboard</a>
     <div id="pageHeading">Edit Unused Questions</div>
+    <label id="selectAllLabel" title="Select or clear every question on this page">
+        <input type="checkbox" id="selectAllCheckbox"> Select page
+    </label>
     <div id="pageInfo"></div>
     <button type="button" class="pager-btn" id="prevBtnTop" disabled><i class="fas fa-chevron-left"></i> Previous</button>
     <button type="button" class="pager-btn" id="nextBtnTop" disabled>Next {{ page_size }} <i class="fas fa-chevron-right"></i></button>
+</div>
+
+<!-- ── Selection bar + Create Quiz / Add to Quiz / Delete modals ── -->
+<div id="selectionWrap">
+    {% include '_question_selection.html' %}
 </div>
 
 <!-- ── Question list ── -->
@@ -302,6 +339,7 @@
 <script src="{{ url_for('static', filename='js/question-templates.js') }}"></script>
 <script src="{{ url_for('static', filename='js/template-handlers.js') }}"></script>
 <script src="{{ url_for('static', filename='js/unified-question-component.js') }}"></script>
+<script src="{{ url_for('static', filename='js/question-selection.js') }}"></script>
 
 <script>
     const PAGE_SIZE = {{ page_size }};
@@ -360,6 +398,27 @@
         ['prevBtnTop', 'prevBtnBottom'].forEach(id => document.getElementById(id).disabled = !hasPrev);
         ['nextBtnTop', 'nextBtnBottom'].forEach(id => document.getElementById(id).disabled = !hasNext);
         document.getElementById('bottomPager').style.display = shown ? 'flex' : 'none';
+        syncSelectionUi();
+    }
+
+    // ── Selection (Create Quiz / Add to Quiz / Delete) ───────────────────
+    function syncSelectionUi() {
+        const items = Array.from(listEl.querySelectorAll('.bq-item'));
+        items.forEach(item => {
+            const on = QuestionSelection.has(item.dataset.qid);
+            item.querySelector('.bq-select').checked = on;
+            item.classList.toggle('selected', on);
+        });
+        const selectAll = document.getElementById('selectAllCheckbox');
+        const selectedOnPage = items.filter(item => QuestionSelection.has(item.dataset.qid)).length;
+        selectAll.disabled = items.length === 0;
+        selectAll.checked = items.length > 0 && selectedOnPage === items.length;
+        selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < items.length;
+    }
+
+    function toggleSelectPage(on) {
+        const ids = Array.from(listEl.querySelectorAll('.bq-item')).map(item => item.dataset.qid);
+        QuestionSelection.setMany(ids, on);
     }
 
     // ── Single question rendering ────────────────────────────────────────
@@ -404,6 +463,7 @@
         item.dataset.qid = qid;
         item.innerHTML = `
             <div class="bq-head">
+                <input type="checkbox" class="bq-select" title="Select question ${qid}">
                 <a href="#" class="bq-id" title="Edit question ${qid}">Q#${qid}</a>
                 <span class="bq-meta"></span>
                 <button type="button" class="bq-delete" title="Delete question ${qid} immediately"><i class="fas fa-trash"></i> Delete</button>
@@ -413,6 +473,11 @@
                 <button type="button" class="bq-submit">Submit</button>
                 <button type="button" class="bq-tryagain" style="display:none;">Try Again</button>
             </div>`;
+
+        const selectBox = item.querySelector('.bq-select');
+        selectBox.checked = QuestionSelection.has(qid);
+        item.classList.toggle('selected', selectBox.checked);
+        selectBox.addEventListener('change', () => QuestionSelection.set(qid, selectBox.checked));
 
         item.querySelector('.bq-id').addEventListener('click', e => {
             e.preventDefault();
@@ -455,6 +520,7 @@
 
             item._separator.remove();
             item.remove();
+            QuestionSelection.set(qid, false);
             totalUnused = Math.max(0, totalUnused - 1);
             toast(`Deleted Q#${qid}`);
             if (!listEl.querySelector('.bq-item')) {
@@ -552,6 +618,15 @@
     // ── Bootstrap ────────────────────────────────────────────────────────
     window.addEventListener('DOMContentLoaded', () => {
         initBuilderForm();
+
+        // Questions added to a quiz are no longer unused, so reloading the current page drops them.
+        QuestionSelection.init({
+            notify: (message, isError) => toast(message, isError),
+            onChange: syncSelectionUi,
+            onDone: () => loadPage(cursorStack[cursorStack.length - 1]),
+        });
+        document.getElementById('selectAllCheckbox')
+            .addEventListener('change', e => toggleSelectPage(e.target.checked));
 
         ['nextBtnTop', 'nextBtnBottom'].forEach(id => document.getElementById(id).addEventListener('click', goNext));
         ['prevBtnTop', 'prevBtnBottom'].forEach(id => document.getElementById(id).addEventListener('click', goPrev));

@@ -34,6 +34,8 @@ class QuestionBulkEditTests(unittest.TestCase):
         lms_stub = Blueprint('lms', __name__)
         lms_stub.add_url_rule('/admin', 'admin_home_new', lambda: '')
         self.app.register_blueprint(lms_stub)
+        # The admin header on question/list links to many unregistered endpoints.
+        self.app.url_build_error_handlers.append(lambda error, endpoint, values: '#')
 
         self.context = self.app.app_context()
         self.context.push()
@@ -97,6 +99,22 @@ class QuestionBulkEditTests(unittest.TestCase):
         self.assertIn('id="stem_latex"', html)
         self.assertIn('css/question-builder-form.css', html)
         self.assertNotIn('id="deleteBtn"', html)
+
+    def test_bulk_edit_page_renders_selection_bar_and_quiz_modals(self):
+        html = self.client.get('/question/bulk-edit').get_data(as_text=True)
+
+        for marker in ('id="qsBar"', 'id="qsCreateQuizBtn"', 'id="qsAddToQuizBtn"', 'id="qsDeleteBtn"',
+                       'id="qsCreateQuizModal"', 'id="qsAddToQuizModal"', 'id="selectAllCheckbox"',
+                       'js/question-selection.js', 'css/question-selection.css', 'class="bq-select"'):
+            self.assertIn(marker, html)
+        self.assertNotIn('id="qsGenerateSheetBtn"', html)
+
+    def test_question_list_uses_shared_selection_with_generate_sheet(self):
+        html = self.client.get('/question/list').get_data(as_text=True)
+
+        for marker in ('id="qsCreateQuizBtn"', 'id="qsAddToQuizBtn"', 'id="qsGenerateSheetBtn"',
+                       'id="qsDeleteBtn"', 'js/question-selection.js', 'QuestionSelection.init'):
+            self.assertIn(marker, html)
 
     def test_quiz_question_editor_still_renders_full_form(self):
         resp = self.client.get(f'/quiz/{self.quiz.id}/question-editor')
