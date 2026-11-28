@@ -1,35 +1,49 @@
 # Unit content ordering
 
 On `/units/list`, open a unit's content modal to drag items into a new order,
-remove items, or sort selected quizzes.
+remove items, sort or reposition selected items, or move them to another unit.
 
-## Sorting selected quizzes
+## Selecting items
 
-- Each quiz has a selection checkbox. Videos and interactions do not.
-- **Sort Selected Quizzes** appears when at least one quiz is selected and is
-  enabled when at least two are selected.
-- Sorting uses the numeric suffix of the displayed quiz code, not the database
-  quiz ID: `Q-2` comes before `Q-10`.
-- Selected quizzes exchange only their currently occupied positions.
-  Every unselected item stays in its current position.
+- Every video (`V-`), quiz (`Q-`) and interaction (`I-`) has a selection
+  checkbox, including items marked "not found". Codes with any other prefix
+  are not selectable.
+- **Select all** toggles every selectable item; the toolbar shows the count.
+
+## Sorting selected items
+
+- **Sort Selected** appears when at least one item is selected and is enabled
+  when at least two selected items of the same type have numeric codes.
+- Each type is sorted separately by the numeric suffix of its code, not the
+  database ID (`Q-2` before `Q-10`). Selected items of a type exchange only the
+  positions that type currently occupies; every unselected item, and every
+  selected item with a non-numeric code, stays in place.
 - Selections remain checked after sorting.
-- A quiz marked "not found" can still be sorted if its code has a valid numeric
-  suffix. Invalid codes have a disabled checkbox with an explanation.
-- Sorting changes the draft only. Click **Save Order** to persist it.
-  Cancel or close the modal to discard unsaved changes.
-- Existing drag-and-drop and removal controls remain available.
+- Sorting and **Move before / Move after** change the draft only. Click
+  **Save Order** to persist; Cancel or close the modal to discard.
 
-For example, selecting only `Q-30` and `Q-10` in:
+For example, selecting `V-30`, `Q-20`, `V-10` and `Q-5` in:
 
 ```text
-V-1 | Q-30 | Q-20 | I-1 | Q-10
+V-30 | Q-20 | I-1 | V-10 | Q-5
 ```
 
 produces:
 
 ```text
-V-1 | Q-10 | Q-20 | I-1 | Q-30
+V-10 | Q-5 | I-1 | V-30 | Q-20
 ```
+
+## Moving selected items to another unit
+
+Choose a unit in **Move to unit** (all units, grouped by area) and click
+**Move to Unit**. After confirmation the items are removed from this unit and
+appended to the end of the target unit, in their current order. Items already
+in the target unit are not duplicated but are still removed from this unit.
+The move is saved immediately (`POST /units/<au_id>/move-items`), together with
+this unit's current, unsaved order. Item counts refresh when the modal closes.
+Students who were already assigned a moved item keep their work; use the Fine
+Tune repair below to relink it to the new unit.
 
 ## Fine Tune repairs after content reorganization
 
@@ -49,13 +63,14 @@ longer occur in any unit remain unresolved and unchanged.
 Run the dependency-free JavaScript tests:
 
 ```powershell
-node --test .\tests\test_unit_quiz_sort.js
+node --test .\tests\test_unit_item_selection.js
 ```
 
-Run Fine Tune unit-repair tests:
+Run Fine Tune unit-repair and move-items tests:
 
 ```powershell
 python -m unittest discover -s tests -p test_finetune_unit_repair.py
+python -m unittest discover -s tests -p test_unit_move_items.py
 ```
 
 ## Latest Report

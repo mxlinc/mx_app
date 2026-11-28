@@ -1636,6 +1636,62 @@ def units_save_content(au_id):
     return jsonify({'ok': True, 'au_content': unit.au_content})
 
 
+@lms_bp.route('/units/<int:au_id>/move-items', methods=['POST'])
+@login_required
+def units_move_items(au_id):
+    """Move items to the end of another unit; codes already there are skipped but still leave the source.
+
+    `source_codes` (optional) is the source unit's current, possibly unsaved, order and is saved too.
+    """
+    if current_user.user_role not in ('admin', 'admin_new'):
+        return jsonify({'ok': False, 'error': 'Forbidden'}), 403
+    unit = AUnit.query.get(au_id)
+    if not unit:
+        return jsonify({'ok': False, 'error': 'Not found'}), 404
+    data = request.get_json(force=True) or {}
+    try:
+        target_id = int(data.get('target_au_id'))
+    except (TypeError, ValueError):
+        return jsonify({'ok': False, 'error': 'target_au_id is required'}), 400
+    if target_id == au_id:
+        return jsonify({'ok': False, 'error': 'Target unit must be different'}), 400
+    target = AUnit.query.get(target_id)
+    if not target:
+        return jsonify({'ok': False, 'error': 'Target unit not found'}), 404
+
+    codes = list(dict.fromkeys(c.strip() for c in (data.get('codes') or []) if c and c.strip()))
+    if not codes:
+        return jsonify({'ok': False, 'error': 'codes are required'}), 400
+    if 'source_codes' in data:
+        source = [c.strip() for c in (data.get('source_codes') or []) if c and c.strip()]
+    else:
+        source = [c for c in (unit.au_content or '').split('|') if c]
+    missing = [c for c in codes if c not in source]
+    if missing:
+        return jsonify({'ok': False, 'error': f'Not in this unit: {", ".join(missing)}'}), 400
+
+    move_set = set(codes)
+    existing = [c for c in (target.au_content or '').split('|') if c]
+    existing_set = set(existing)
+    added = [c for c in codes if c not in existing_set]
+    try:
+        unit.au_content = '|'.join(c for c in source if c not in move_set)
+        target.au_content = '|'.join(existing + added)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        logger.exception(e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+    logger.info('Unit items moved: %s -> %s codes=%s by admin=%s',
+                au_id, target_id, codes, current_user.username)
+    return jsonify({
+        'ok': True,
+        'au_content': unit.au_content,
+        'moved': added,
+        'skipped': [c for c in codes if c in existing_set],
+    })
+
+
 @lms_bp.route('/units/<int:au_id>/update', methods=['POST'])
 @login_required
 def units_update(au_id):

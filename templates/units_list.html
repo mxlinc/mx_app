@@ -42,8 +42,8 @@
     }
     .cu-item:active { cursor:grabbing; }
     .cu-item.sortable-ghost { opacity:0.4; background:var(--c-primary-lt); }
-    .cu-quiz-select { flex-shrink:0; cursor:pointer; }
-    .cu-quiz-select:disabled { cursor:not-allowed; }
+    .cu-item-select { flex-shrink:0; cursor:pointer; }
+    .cu-item-select:disabled { cursor:not-allowed; }
     .cu-sort-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem; margin-bottom:0.75rem; }
     .cu-move-label { font-size:0.85rem; color:var(--c-text-sm); }
     .cu-move-target { min-width:12rem; max-width:100%; padding:0.35rem 0.5rem; border:1px solid var(--c-border); border-radius:4px; background:#fff; }
@@ -173,16 +173,35 @@
   <div id="cu-backdrop"></div>
   <div id="cu-modal" role="dialog" aria-modal="true" aria-labelledby="cu-title">
     <h2 id="cu-title">Unit Content</h2>
-    <p class="subtitle">Drag to reorder &middot; click ✕ to remove. Select quizzes to sort by code within their current positions, then Save Order.</p>
+    <p class="subtitle">Drag to reorder &middot; click ✕ to remove. Select items to sort them by code (each type within its own positions), reposition them, or move them to another unit. Save Order to keep reordering.</p>
     <div id="cu-error" style="display:none;color:var(--c-error);font-size:0.85rem;margin-bottom:0.75rem;"></div>
+    <div id="cu-status" style="display:none;color:var(--c-success, #1e7e34);font-size:0.85rem;margin-bottom:0.75rem;"></div>
     <div class="cu-sort-toolbar">
-      <button type="button" class="cu-btn-save" id="cu-sort-btn" onclick="sortSelectedQuizzes()" hidden disabled>Sort Selected Quizzes</button>
-      <span id="cu-move-actions" hidden>
-        <label class="cu-move-label" for="cu-move-target">Move selected quizzes relative to</label>
-        <select id="cu-move-target" class="cu-move-target" aria-label="Move selected quizzes relative to"></select>
-        <button type="button" class="cu-btn-cancel" id="cu-move-before-btn" onclick="moveSelectedQuizzes('before')">Move before</button>
-        <button type="button" class="cu-btn-cancel" id="cu-move-after-btn" onclick="moveSelectedQuizzes('after')">Move after</button>
-      </span>
+      <label class="cu-move-label" id="cu-select-all-wrap" hidden>
+        <input type="checkbox" id="cu-select-all" onchange="toggleSelectAll(this.checked)"> Select all
+      </label>
+      <span class="cu-move-label" id="cu-selected-count" hidden></span>
+      <button type="button" class="cu-btn-save" id="cu-sort-btn" onclick="sortSelectedItems()" hidden disabled>Sort Selected</button>
+    </div>
+    <div class="cu-sort-toolbar" id="cu-move-actions" hidden>
+      <label class="cu-move-label" for="cu-move-target">Reposition relative to</label>
+      <select id="cu-move-target" class="cu-move-target" aria-label="Reposition selected items relative to"></select>
+      <button type="button" class="cu-btn-cancel" id="cu-move-before-btn" onclick="moveSelectedItems('before')">Move before</button>
+      <button type="button" class="cu-btn-cancel" id="cu-move-after-btn" onclick="moveSelectedItems('after')">Move after</button>
+    </div>
+    <div class="cu-sort-toolbar" id="cu-unit-actions" hidden>
+      <label class="cu-move-label" for="cu-unit-target">Move to unit</label>
+      <select id="cu-unit-target" class="cu-move-target" aria-label="Move selected items to unit">
+        <option value="">Choose a unit…</option>
+        {% for area in areas %}
+        <optgroup label="{{ area }}">
+          {% for unit in grouped[area] %}
+          <option value="{{ unit.au_id }}">{{ unit.au_name }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+      <button type="button" class="cu-btn-save" id="cu-unit-move-btn" onclick="moveSelectedToUnit()">Move to Unit</button>
     </div>
     <ul id="cu-item-list"></ul>
     <p id="cu-empty" class="cu-empty" style="display:none;">No content yet.</p>
@@ -198,15 +217,26 @@
   <script>
     let currentAuId = null;
     let sortable = null;
+    let unitsChanged = false;
+    const SELECTABLE_TYPES = ['video', 'quiz', 'interaction'];
 
     function openUnit(auId, auName) {
       currentAuId = auId;
       document.getElementById('cu-title').textContent = auName;
       document.getElementById('cu-item-list').innerHTML = '';
-      updateQuizSortButton();
+      updateSelectionControls();
       document.getElementById('cu-empty').style.display = 'none';
       document.getElementById('cu-error').style.display = 'none';
+      document.getElementById('cu-status').style.display = 'none';
       document.getElementById('cu-save-btn').disabled = true;
+
+      const unitTarget = document.getElementById('cu-unit-target');
+      unitTarget.value = '';
+      unitTarget.querySelectorAll('option').forEach(option => {
+        const isCurrent = option.value === String(auId);
+        option.hidden = isCurrent;
+        option.disabled = isCurrent;
+      });
 
       document.getElementById('cu-backdrop').style.display = 'block';
       document.getElementById('cu-modal').style.display = 'block';
@@ -259,54 +289,84 @@
           </span>
           <button class="cu-remove" title="Remove" onclick="removeItem(this)">&#10005;</button>
         `;
-        if (item.type === 'quiz') {
-          const sortId = quizSortId(item.code);
+        if (SELECTABLE_TYPES.includes(item.type)) {
+          li.dataset.type = item.type;
+          const sortId = itemSortId(item.code);
+          if (sortId !== null) li.dataset.sortId = String(sortId);
           const checkbox = document.createElement('input');
           checkbox.type = 'checkbox';
-          checkbox.className = 'cu-quiz-select';
-          checkbox.setAttribute('aria-label', `Select ${item.code} for sorting`);
-          checkbox.disabled = sortId === null;
-          if (sortId === null) {
-            checkbox.title = 'Cannot sort: quiz code must have a valid numeric suffix.';
-          } else {
-            li.dataset.quizSortId = String(sortId);
-          }
-          checkbox.addEventListener('change', updateQuizSortButton);
+          checkbox.className = 'cu-item-select';
+          checkbox.setAttribute('aria-label', `Select ${item.code}`);
+          checkbox.addEventListener('change', updateSelectionControls);
           li.prepend(checkbox);
         }
         list.appendChild(li);
       });
-      updateQuizSortButton();
+      updateSelectionControls();
 
       // Init / reinit SortableJS
       if (sortable) sortable.destroy();
       sortable = Sortable.create(list, { animation: 150, ghostClass: 'sortable-ghost', handle: '.cu-drag-handle' });
     }
 
-    function quizSortId(code) {
-      const match = /^Q-(\d+)$/.exec(code);
+    function itemSortId(code) {
+      const match = /^[VQI]-(\d+)$/.exec(code);
       if (!match) return null;
       const id = Number(match[1]);
       return Number.isSafeInteger(id) ? id : null;
     }
 
-    function selectedQuizRows() {
-      return [...document.getElementById('cu-item-list').querySelectorAll('.cu-item')]
-        .filter(row => row.querySelector('.cu-quiz-select:checked:not(:disabled)'));
+    function itemRows() {
+      return [...document.getElementById('cu-item-list').querySelectorAll('.cu-item')];
     }
 
-    function updateQuizSortButton() {
-      const selected = selectedQuizRows();
+    function selectableRows() {
+      return itemRows().filter(row => row.querySelector('.cu-item-select:not(:disabled)'));
+    }
+
+    function selectedItemRows() {
+      return itemRows().filter(row => row.querySelector('.cu-item-select:checked:not(:disabled)'));
+    }
+
+    // Selected rows with a numeric code, grouped by type in their current order.
+    function sortGroups(selected) {
+      const groups = new Map();
+      selected.forEach(row => {
+        if (row.dataset.sortId === undefined) return;
+        if (!groups.has(row.dataset.type)) groups.set(row.dataset.type, []);
+        groups.get(row.dataset.type).push(row);
+      });
+      return [...groups.values()].filter(rows => rows.length >= 2);
+    }
+
+    function toggleSelectAll(checked) {
+      selectableRows().forEach(row => { row.querySelector('.cu-item-select').checked = checked; });
+      updateSelectionControls();
+    }
+
+    function updateSelectionControls() {
+      const selected = selectedItemRows();
       const count = selected.length;
+      const selectableCount = selectableRows().length;
+
+      document.getElementById('cu-select-all-wrap').hidden = selectableCount === 0;
+      const selectAll = document.getElementById('cu-select-all');
+      selectAll.checked = count > 0 && count === selectableCount;
+      selectAll.indeterminate = count > 0 && count < selectableCount;
+      const countLabel = document.getElementById('cu-selected-count');
+      countLabel.hidden = count === 0;
+      countLabel.textContent = `${count} selected`;
+
       const button = document.getElementById('cu-sort-btn');
       button.hidden = count === 0;
-      button.disabled = count < 2;
+      button.disabled = sortGroups(selected).length === 0;
+
+      document.getElementById('cu-unit-actions').hidden = count === 0;
 
       const moveActions = document.getElementById('cu-move-actions');
       const targetSelect = document.getElementById('cu-move-target');
       const selectedSet = new Set(selected);
-      const destinations = [...document.getElementById('cu-item-list').querySelectorAll('.cu-item')]
-        .filter(row => !selectedSet.has(row));
+      const destinations = itemRows().filter(row => !selectedSet.has(row));
       const previousTarget = targetSelect.value;
       moveActions.hidden = count === 0;
       targetSelect.replaceChildren();
@@ -326,28 +386,27 @@
       }
     }
 
-    function sortSelectedQuizzes() {
-      const selected = selectedQuizRows();
-      if (selected.length < 2) return;
-      const sorted = [...selected].sort((a, b) => Number(a.dataset.quizSortId) - Number(b.dataset.quizSortId));
-      // Placeholders preserve every unselected row and its position.
-      const slots = selected.map(row => {
-        const slot = document.createComment('selected quiz');
-        row.replaceWith(slot);
-        return slot;
+    function sortSelectedItems() {
+      sortGroups(selectedItemRows()).forEach(group => {
+        const sorted = [...group].sort((a, b) => Number(a.dataset.sortId) - Number(b.dataset.sortId));
+        // Placeholders keep each type within its own slots and every other row in place.
+        const slots = group.map(row => {
+          const slot = document.createComment('selected item');
+          row.replaceWith(slot);
+          return slot;
+        });
+        sorted.forEach((row, index) => slots[index].replaceWith(row));
       });
-      sorted.forEach((row, index) => slots[index].replaceWith(row));
-      updateQuizSortButton();
+      updateSelectionControls();
     }
 
-    function moveSelectedQuizzes(position) {
-      const selected = selectedQuizRows();
+    function moveSelectedItems(position) {
+      const selected = selectedItemRows();
       if (selected.length === 0) return;
 
       const list = document.getElementById('cu-item-list');
-      const rows = [...list.querySelectorAll('.cu-item')];
       const selectedSet = new Set(selected);
-      const destinations = rows.filter(row => !selectedSet.has(row));
+      const destinations = itemRows().filter(row => !selectedSet.has(row));
       const targetIndex = Number(document.getElementById('cu-move-target').value);
       const target = destinations[targetIndex];
       if (!target) return;
@@ -355,13 +414,52 @@
       const targetPosition = destinations.indexOf(target) + (position === 'after' ? 1 : 0);
       destinations.splice(targetPosition, 0, ...selected);
       list.append(...destinations);
-      updateQuizSortButton();
+      updateSelectionControls();
+    }
+
+    function moveSelectedToUnit() {
+      const selected = selectedItemRows();
+      if (selected.length === 0) return;
+      const unitSelect = document.getElementById('cu-unit-target');
+      const targetId = unitSelect.value;
+      if (!targetId) { showCuError('Choose a unit to move the selected items to.'); return; }
+      const targetName = unitSelect.options[unitSelect.selectedIndex].textContent.trim();
+      const n = selected.length;
+      if (!confirm(`Move ${n} item${n === 1 ? '' : 's'} to "${targetName}"?\nThis also saves this unit's current order.`)) return;
+
+      const codes = selected.map(row => row.dataset.code);
+      const sourceCodes = itemRows().map(row => row.dataset.code);
+      const btn = document.getElementById('cu-unit-move-btn');
+      btn.disabled = true;
+      document.getElementById('cu-error').style.display = 'none';
+      document.getElementById('cu-status').style.display = 'none';
+
+      return fetch(`/units/${currentAuId}/move-items`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ target_au_id: Number(targetId), codes, source_codes: sourceCodes })
+      })
+      .then(r => r.json())
+      .then(data => {
+        if (!data.ok) { showCuError(data.error || 'Move failed.'); return; }
+        unitsChanged = true;
+        selected.forEach(row => row.remove());
+        updateSelectionControls();
+        if (itemRows().length === 0) document.getElementById('cu-empty').style.display = 'block';
+        let msg = `Moved ${data.moved.length} item${data.moved.length === 1 ? '' : 's'} to "${targetName}".`;
+        if (data.skipped.length) {
+          msg += ` Already there (removed from this unit only): ${data.skipped.join(', ')}.`;
+        }
+        showCuStatus(msg);
+      })
+      .catch(() => showCuError('Network error. Please try again.'))
+      .finally(() => { btn.disabled = false; });
     }
 
     function removeItem(btn) {
       const li = btn.closest('.cu-item');
       li.remove();
-      updateQuizSortButton();
+      updateSelectionControls();
       if (document.querySelectorAll('.cu-item').length === 0) {
         document.getElementById('cu-empty').style.display = 'block';
       }
@@ -398,6 +496,13 @@
       document.getElementById('cu-backdrop').style.display = 'none';
       document.getElementById('cu-modal').style.display = 'none';
       currentAuId = null;
+      if (unitsChanged) location.reload();   // refresh item counts after cross-unit moves
+    }
+
+    function showCuStatus(msg) {
+      const el = document.getElementById('cu-status');
+      el.textContent = msg;
+      el.style.display = 'block';
     }
 
     function showCuError(msg) {
