@@ -23,3 +23,6 @@ mx_app.db
 # Node.js dependencies
 node_modules/
 package-lock.json
+
+# Local scratch file
+manual use only
