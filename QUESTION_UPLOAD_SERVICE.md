@@ -1,0 +1,135 @@
+# Sequential question uploads
+
+The question-generation client can submit mixed MCQ/MR/FILL questions as a text
+file or a ZIP with images, without a browser. Submission creates a durable job,
+then the client stays running and requests one question at a time. Admins can
+inspect the job and individual results on the **Question Upload Jobs** dashboard
+page. OHS is not supported. The onscreen bulk upload also accepts the same ZIP
+format, processing it immediately and applying the metadata entered on screen.
+Its existing MCQ-only, Fill-only, and mixed text formats remain available.
+
+## Deployment
+
+1. The `prod.question_upload_token` and `prod.question_upload_job` tables were
+   created and verified in `prod` on 2026-11-30, as reported by the administrator.
+   For another database, run [the PostgreSQL migration](migrations/question_upload_jobs.sql)
+   before deployment; replace `prod` and the `ix_prod_` index prefixes if it
+   uses another schema. For both existing and new databases, also run
+   [the ZIP migration](migrations/question_upload_job_archive.sql), adjusting
+   the schema as needed. Deploy only after both migrations are applied.
+2. Deploy the application and its dependencies. Ensure `SECRET_KEY` is a strong,
+   private value, HTTPS is enabled, and `QIMAGE_PATH` is writable, durable and
+   shared by the web instances that process and serve images. The existing
+   browser login's password handling is separate from this feature and should
+   be improved before relying on it as a security boundary.
+3. Sign in as an active `admin` or `admin_new` and open **Upload API Tokens**.
+   Create a labeled token, copy it immediately into the client's Windows
+   Credential Manager, and revoke it from the same page if lost. The token is
+   shown only once and can only submit question uploads.
+4. Test a 50-question upload while five student users are active. If there is
+   noticeable impact, run uploads off hours. There is no separate worker to
+   provision; processing uses the web service and its database.
+
+The server allows only one upload question to process at a time and requires
+at least 10 seconds between question results, across jobs. This leaves gaps for
+students but does not guarantee request priority or limit the duration of a
+single question. Measure student latency on the deployed infrastructure.
+
+## API
+
+`POST /api/question-upload-jobs` accepts a bearer token in `Authorization`,
+a UUID in `Idempotency-Key`, and exactly one multipart `file` field. The file
+must be either a UTF-8 `.txt` (up to 1 MiB) or a `.zip` (up to 10 MiB),
+containing 1-50 `question=` blocks. No topic, subtopic, level, or type form
+fields are accepted; mixed upload is used and the metadata fields are empty.
+
+### ZIP client format
+
+The service and onscreen upload use the same ZIP format and image validation.
+Onscreen, selecting a ZIP automatically selects Mixed mode. The archive must
+contain `questions.txt` at its root. Refer to an optional image for a question
+with one `image=` line anywhere inside its block:
+
+```text
+questions.zip
+  questions.txt
+  images/
+    triangle.png
+    diagram.jpg
+```
+
+```text
+question=What shape is shown?
+type=MCQ
+image=images/triangle.png
+opt1=Triangle
+opt2=Square
+
+question=Calculate the value.
+type=FILL
+image=images/diagram.jpg
+label1=x =
+answer=5
+```
+
+* `questions.txt` must be UTF-8 and at most 1 MiB. Question syntax and answer
+  rules are the same as the existing mixed text upload (`opt1` is the MCQ
+  correct answer; MR uses `answer=opt1,opt2`; FILL uses `label#=`/`answer=`).
+* Images are optional; questions without an `image=` line need no image.
+  Multiple questions may reference the same image. Exactly one image can be
+  attached to each question. Alt text is currently saved as an empty string.
+* Image paths are case-sensitive and must match archive entries exactly. Use
+  `images/<filename>` with no nested directories. Filenames must start with an
+  ASCII letter, digit, `_`, or `-`; the remaining name may also contain `.`.
+  The part before the extension is limited to 128 characters. Use `.png`,
+  `.jpg`, or `.jpeg` extensions; the actual content must match.
+* PNG and JPEG images may each be at most 5 MiB and 10 million pixels.
+  The ZIP may contain at most 50 image files, plus `questions.txt` and an
+  optional `images/` directory entry. Total uncompressed size is at most
+  20 MiB. Duplicate paths, other files/directories, encrypted entries and
+  compression methods other than stored or deflate are rejected. Only the
+  first frame of an animated PNG is saved.
+* The server validates all image files and references at submission. Invalid
+  ZIPs, missing or invalid images, and ZIP content exceeding these limits
+  return HTTP 400. A file exceeding its upload limit returns HTTP 413. In the
+  service API, the respective `error.code` values are `invalid_file` and
+  `file_too_large`. A plain `.txt` with an `image=` line is rejected; use a ZIP
+  instead. ZIPs can contain at most 50 questions in either upload path.
+
+An accepted ZIP is stored in the database with the job so it survives restarts
+and can be resumed on another web instance. For each successful question, the
+referenced image is converted to PNG and saved to `QIMAGE_PATH`; the question
+JSON points to its `/qimage/...` URL. The stored ZIP is removed from the job
+after its final result is committed. A crash or uncertain database commit may
+leave an unreferenced image file; do not remove files referenced by questions.
+
+After the file and job are committed, the response is HTTP 202:
+
+```json
+{"submission_id":"<uuid>","job_id":"<uuid>","status":"submitted"}
+```
+
+Replaying the same ID and exact uploaded bytes for the same admin returns HTTP
+200 and the original job ID. A different file with the same ID returns 409.
+For ZIPs this includes archive bytes, not just extracted contents: clients must
+persist and reuse both the ID and the original file if the response is lost.
+Jobs are limited to 20
+queued/running and 10 new submissions per admin per minute.
+
+`GET /api/question-upload-jobs/<job_id>` returns `job_id`, `status`,
+`processed`, `total`, and `results` for the job owner.
+
+To process the next question, send
+`POST /api/question-upload-jobs/<job_id>/questions/<number>`, starting at 1.
+The response contains the same progress fields plus the requested `result`.
+Replaying the same question number returns its recorded result without saving
+it again. Requests out of order return 409. A 429 response includes
+`Retry-After`; clients must wait at least that long. The client should also
+wait 10 seconds after each successful question before requesting the next.
+Continue through rejected questions and report the terminal status
+(`completed`, `partially_failed`, or `failed`).
+
+The service calls the same mixed-question processor as the interactive upload.
+Each successful question and its result are committed together. If the client
+stops, the job waits until the client resumes; no background process continues
+it. The admin view shows the latest 100 jobs and links to saved questions.

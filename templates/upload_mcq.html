@@ -46,12 +46,6 @@
         #logList li.ok  { color: #1a6e2e; }
         #logList li.err { color: #b91c1c; }
         #summary { margin-top: 0.9rem; font-weight: 700; font-size: 0.9rem; }
-        .hint {
-            background: #f0f6ff; border: 1px solid #c3d9f0; border-radius: 8px;
-            padding: 0.85rem 1rem; font-size: 0.82rem; color: #2c4a6e;
-            margin-bottom: 1.5rem; line-height: 1.7;
-        }
-        .hint code { background: #dbe8f5; padding: 0 4px; border-radius: 3px; font-size: 0.81rem; }
     </style>
 </head>
 <body>
@@ -61,66 +55,19 @@
   <div class="page">
     <a class="back-link" href="{{ url_for('lms.admin_home_new') }}">← Admin Dashboard</a>
     <h1>Upload Questions</h1>
-    <p class="sub">Bulk-import questions from a plain text file.</p>
-
-    <div class="hint" id="hint-mcq">
-      <strong>MCQ format:</strong><br>
-      <code>question=Emma has x stickers. She buys 4 more. Which expression shows the total?</code><br>
-      <code>opt1=$x+4$</code><br>
-      <code>opt2=$4x$</code><br>
-      <code>opt3=$x-4$</code><br>
-      <code>opt4=$4-x$</code><br><br>
-      <code>opt1</code> is always the correct answer. Blank lines between blocks are optional.
-    </div>
-
-    <div class="hint" id="hint-fill" style="display:none;">
-      <strong>Fill format:</strong><br>
-      <code>question=Evaluate the following:</code><br>
-      <code>label1=$-3+4$</code><br>
-      <code>answer=1</code><br>
-      <code>label2=$3+4$</code><br>
-      <code>answer=7</code><br><br>
-      <code>question=Solve the following equation: \\ $50-0.05(x-100)=20$</code><br>
-      <code>label1=$x = $</code><br>
-      <code>answer=700</code><br><br>
-      One or more <code>label=</code> / <code>answer=</code> pairs per question. Missing or non-numeric answers default to <strong>0</strong>. All blanks are numeric type.
-    </div>
-
-    <div class="hint" id="hint-mixed" style="display:none;">
-      <strong>Mixed format — MCQ, MR, and Fill in one file. Add <code>type=</code> after each <code>question=</code>:</strong><br><br>
-      <code>question=Which negative integer is closest to $0$?</code><br>
-      <code>type=MCQ</code><br>
-      <code>opt1=$-1$</code><br>
-      <code>opt2=$-4$</code><br>
-      <code>opt3=$-7$</code><br>
-      <code>opt4=$-9$</code><br><br>
-      <code>question=Select all true statements.</code><br>
-      <code>type=MR</code><br>
-      <code>opt1=$+6$ and $6$ represent the same number.</code><br>
-      <code>opt2=Every negative number is to the left of $0$.</code><br>
-      <code>opt3=A negative number closer to $0$ is greater than one farther from $0$.</code><br>
-      <code>opt4=$-10$ is greater than $-3$ because $10$ is greater than $3$.</code><br>
-      <code>answer=opt1,opt2,opt3</code><br><br>
-      <code>question=Perform the following addition:</code><br>
-      <code>type=FILL</code><br>
-      <code>label1=$(-8)+(+6)=$</code><br>
-      <code>answer=$-2$</code><br>
-      <code>label2=$0+(-5)=$</code><br>
-      <code>answer=$-5$</code><br><br>
-      Rules: <code>opt1</code> is always the correct answer for MCQ. MR requires <code>answer=opt1,opt2,...</code> with at least 2 options. Fill answers can use <code>$...$</code> notation. Blank lines between blocks are optional.
-    </div>
+    <p class="sub">Bulk-import questions from a text file or an image ZIP.</p>
 
     <div class="card">
       <div class="card-label">Question Type</div>
       <div class="type-row">
         <label class="type-option">
-          <input type="radio" name="qtype" value="mcq" checked onchange="onTypeChange()"> MCQ
+          <input type="radio" name="qtype" value="mcq" checked> MCQ
         </label>
         <label class="type-option">
-          <input type="radio" name="qtype" value="fill" onchange="onTypeChange()"> Fill in the Blank
+          <input type="radio" name="qtype" value="fill"> Fill in the Blank
         </label>
         <label class="type-option">
-          <input type="radio" name="qtype" value="mixed" onchange="onTypeChange()"> Mixed (MCQ / MR / Fill)
+          <input type="radio" name="qtype" value="mixed"> Mixed (MCQ / MR / Fill)
         </label>
       </div>
       <div class="card-label">Metadata — applied to all questions in the file</div>
@@ -139,8 +86,8 @@
         </div>
       </div>
       <div class="file-row">
-        <label for="inp-file">Questions file (.txt)</label>
-        <input type="file" id="inp-file" accept=".txt">
+        <label for="inp-file">Questions file (.txt or .zip)</label>
+        <input type="file" id="inp-file" accept=".txt,.zip" onchange="onFileChange()">
       </div>
       <button class="upload-btn" id="uploadBtn" onclick="doUpload()">Upload</button>
     </div>
@@ -153,16 +100,27 @@
   </div>
 
   <script>
-    function onTypeChange() {
-      const type = document.querySelector('input[name=qtype]:checked').value;
-      document.getElementById('hint-mcq').style.display   = type === 'mcq'   ? '' : 'none';
-      document.getElementById('hint-fill').style.display  = type === 'fill'  ? '' : 'none';
-      document.getElementById('hint-mixed').style.display = type === 'mixed' ? '' : 'none';
+    let previousTextType = null;
+
+    function onFileChange() {
+      const file = document.getElementById('inp-file').files[0];
+      const isZip = file && file.name.toLowerCase().endsWith('.zip');
+      const options = document.querySelectorAll('input[name=qtype]');
+      if (isZip) {
+        if (previousTextType === null) {
+          previousTextType = document.querySelector('input[name=qtype]:checked').value;
+        }
+        document.querySelector('input[name=qtype][value=mixed]').checked = true;
+      } else if (previousTextType !== null) {
+        document.querySelector(`input[name=qtype][value="${previousTextType}"]`).checked = true;
+        previousTextType = null;
+      }
+      options.forEach(option => { option.disabled = Boolean(isZip) && option.value !== 'mixed'; });
     }
 
     async function doUpload() {
       const file = document.getElementById('inp-file').files[0];
-      if (!file) { alert('Please select a .txt file'); return; }
+      if (!file) { alert('Please select a .txt or .zip file'); return; }
 
       const type     = document.querySelector('input[name=qtype]:checked').value;
       const topic    = document.getElementById('inp-topic').value.trim();

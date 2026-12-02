@@ -38,6 +38,7 @@ class LatestReportTests(unittest.TestCase):
         for endpoint in (
             'question.list_questions_page', 'question.upload_page', 'question.bulk_edit_page',
             'qb.quiz_list_page', 'qb.assign_page',
+            'upload_jobs.jobs', 'upload_jobs.tokens',
         ):
             self.app.add_url_rule(f'/test/{endpoint}', endpoint, lambda: '')
         self.app.add_url_rule('/test-page', 'test_page', lambda: '<html><body>Student page</body></html>')
@@ -116,6 +117,8 @@ class LatestReportTests(unittest.TestCase):
         self.assertNotIn('btn-open-sheet', html)
         self.assertIn('Quiz Review', html)
         self.assertIn('Create Unit', html)
+        self.assertIn('Question Upload Jobs', html)
+        self.assertIn('Upload API Tokens', html)
 
     def test_default_window_filters_and_sorts_exact_timestamps(self):
         self.work('Q-newest', NOW)

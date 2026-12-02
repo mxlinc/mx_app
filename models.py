@@ -172,6 +172,40 @@ class QBank(db.Model):
     sync_required = db.Column(db.Boolean, default=False, nullable=False, server_default='false')
 
 
+class QuestionUploadToken(db.Model):
+    __tablename__ = 'question_upload_token'
+    __table_args__ = {'schema': CURRENT_SCHEMA}
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.user_table.id'), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    label = db.Column(db.String(100), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    revoked_at = db.Column(db.DateTime)
+
+
+class QuestionUploadJob(db.Model):
+    __tablename__ = 'question_upload_job'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'submission_id', name='uq_question_upload_submission'),
+        {'schema': CURRENT_SCHEMA},
+    )
+
+    id = db.Column(db.String(36), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.user_table.id'), nullable=False, index=True)
+    submission_id = db.Column(db.String(36), nullable=False)
+    file_hash = db.Column(db.String(64), nullable=False)
+    filename = db.Column(db.String(255), nullable=False)
+    content = db.Column(db.Text, nullable=False)
+    archive = db.Column(db.LargeBinary)
+    status = db.Column(db.String(20), nullable=False, default='queued')
+    error = db.Column(db.Text)
+    total = db.Column(db.Integer, nullable=False)
+    results = db.Column(db.JSON, nullable=False, default=list)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    updated_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now(), onupdate=db.func.now())
+
+
 class Quiz(db.Model):
     """Quiz - collection of questions organized sequentially."""
     __tablename__ = 'quiz'

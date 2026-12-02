@@ -91,7 +91,7 @@ class FILLHandler:
         return question
 
     @staticmethod
-    def save_question(data):
+    def save_question(data, commit=True):
         """
         Save FILL question to database using safe pattern.
         Returns (question, error) tuple.
@@ -105,7 +105,7 @@ class FILLHandler:
             question = FILLHandler.prepare_html(data['question'])
             final_json = FILLHandler.order_json(question)
 
-            q, error = save_question_to_db(question_type, topic, subtopic, level, final_json, data)
+            q, error = save_question_to_db(question_type, topic, subtopic, level, final_json, data, commit=commit)
 
             if error:
                 return None, error

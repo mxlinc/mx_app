@@ -79,7 +79,7 @@ def rename_image_if_temp(image_path, new_id):
         return image_path
 
 
-def save_question_to_db(question_type, topic, subtopic, level, final_json, data):
+def save_question_to_db(question_type, topic, subtopic, level, final_json, data, commit=True):
     """
     Shared image-handling and create/update dispatch used by all question handlers.
     Called after the handler has built final_json via prepare_html + order_json.
@@ -123,7 +123,7 @@ def save_question_to_db(question_type, topic, subtopic, level, final_json, data)
         if question_id:
             return update_question_safely(question_id, question_type, topic, subtopic, level, final_json, image_path)
         else:
-            return create_question_safely(question_type, topic, subtopic, level, final_json, image_path, question_id=new_question_id)
+            return create_question_safely(question_type, topic, subtopic, level, final_json, image_path, question_id=new_question_id, commit=commit)
 
     except Exception as e:
         db.session.rollback()
@@ -131,7 +131,7 @@ def save_question_to_db(question_type, topic, subtopic, level, final_json, data)
         return None, str(e)
 
 
-def create_question_safely(question_type, topic, subtopic, level, question_json, image_path=None, question_id=None, retry_count=0):
+def create_question_safely(question_type, topic, subtopic, level, question_json, image_path=None, question_id=None, retry_count=0, commit=True):
     """
     Safely create a new question in the database with explicit ID assignment.
     
@@ -184,7 +184,10 @@ def create_question_safely(question_type, topic, subtopic, level, question_json,
         )
         
         db.session.add(q)
-        db.session.commit()
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
         
         logger.info(f"Created {question_type} question with ID {next_id}")
         return q, None
@@ -195,8 +198,11 @@ def create_question_safely(question_type, topic, subtopic, level, question_json,
         
         # If it's a unique constraint violation (rare race condition), retry
         if "duplicate key" in error_str or "unique" in error_str:
+            if not commit:
+                logger.warning("Question ID collision in caller-managed transaction")
+                return None, "Question ID collision; retry the upload."
             logger.warning(f"ID collision on retry {retry_count}, retrying...")
-            return create_question_safely(question_type, topic, subtopic, level, question_json, image_path, question_id=None, retry_count=retry_count + 1)
+            return create_question_safely(question_type, topic, subtopic, level, question_json, image_path, question_id=None, retry_count=retry_count + 1, commit=commit)
         
         logger.exception(f"Failed to create question: {e}")
         return None, str(e)

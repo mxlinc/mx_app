@@ -2,6 +2,7 @@
 
 import copy
 import logging
+import math
 
 from flask import render_template, request, jsonify, send_file, redirect, url_for
 from flask_login import login_required
@@ -11,6 +12,10 @@ from models import QBank, Quiz, AUnit
 from qb.routes import question_bp, qb_bp, get_handler
 from qb.handlers.common import latex_to_html
 from qb.db_utils import create_question_safely
+from qb.question_upload import (
+    MAX_ARCHIVE_BYTES, MAX_QUESTIONS, UploadError, attach_image, image_references,
+    read_archive, read_text, remove_uncommitted_image,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1168,9 +1173,9 @@ def upload_mcq():
         return jsonify({'ok': False, 'error': 'A .txt file is required'}), 400
 
     try:
-        text = file.read().decode('utf-8')
-    except Exception:
-        return jsonify({'ok': False, 'error': 'Could not read file — ensure it is UTF-8 encoded'}), 400
+        text = read_text(file.read())
+    except UploadError as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 400
 
     blocks = _parse_mcq_upload(text)
     if not blocks:
@@ -1278,9 +1283,9 @@ def upload_fill():
         return jsonify({'ok': False, 'error': 'A .txt file is required'}), 400
 
     try:
-        text = file.read().decode('utf-8')
-    except Exception:
-        return jsonify({'ok': False, 'error': 'Could not read file — ensure it is UTF-8 encoded'}), 400
+        text = read_text(file.read())
+    except UploadError as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 400
 
     blocks = _parse_fill_upload(text)
     if not blocks:
@@ -1412,7 +1417,10 @@ def _parse_fill_answer(raw):
     if not stripped:
         return None, None, "answer is empty"
     try:
-        return 'numeric', float(stripped), None
+        value = float(stripped)
+        if not math.isfinite(value):
+            return None, None, "answer must be finite"
+        return 'numeric', value, None
     except ValueError:
         return 'text', stripped, None
 
@@ -1420,27 +1428,67 @@ def _parse_fill_answer(raw):
 @question_bp.route("/api/upload-mixed", methods=["POST"])
 @login_required
 def upload_mixed():
-    """Parse a mixed .txt file (MCQ / MR / FILL blocks) and save each question."""
-    from qb.handlers.mcq  import MCQHandler
-    from qb.handlers.mr   import MRHandler
-    from qb.handlers.fill import FILLHandler
-
+    """Upload mixed MCQ / MR / FILL questions from text or an image ZIP."""
     topic    = (request.form.get('topic',    '') or '').strip()
     subtopic = (request.form.get('subtopic', '') or '').strip()
     level    = (request.form.get('level',    '') or '').strip()
 
     file = request.files.get('file')
-    if not file or not file.filename.lower().endswith('.txt'):
-        return jsonify({'ok': False, 'error': 'A .txt file is required'}), 400
+    filename = file.filename.lower() if file and file.filename else ''
+    is_zip = filename.endswith('.zip')
+    if not is_zip and not filename.endswith('.txt'):
+        return jsonify({'ok': False, 'error': 'A .txt file or ZIP archive is required'}), 400
 
     try:
-        text = file.read().decode('utf-8')
-    except Exception:
-        return jsonify({'ok': False, 'error': 'Could not read file — ensure it is UTF-8 encoded'}), 400
+        if is_zip:
+            archive = file.stream.read(MAX_ARCHIVE_BYTES + 1)
+            if len(archive) > MAX_ARCHIVE_BYTES:
+                return jsonify({'ok': False, 'error': 'ZIP exceeds the upload limit.'}), 413
+            text = read_archive(archive)
+        else:
+            archive = None
+            text = read_text(file.read())
+    except UploadError as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 400
 
     blocks = _parse_mixed_upload(text)
     if not blocks:
         return jsonify({'ok': False, 'error': 'No question= blocks found in file'}), 400
+
+    if is_zip and len(blocks) > MAX_QUESTIONS:
+        return jsonify({'ok': False, 'error': 'A ZIP may contain at most 50 questions.'}), 400
+
+    if not is_zip:
+        results = process_mixed_blocks(blocks, topic, subtopic, level)
+    else:
+        references = image_references(text)
+        results = []
+        for number, (block, reference) in enumerate(zip(blocks, references), 1):
+            image_file = None
+            commit_started = False
+            try:
+                result = process_mixed_blocks([block], topic, subtopic, level, commit=False)[0]
+                result['n'] = number
+                if result['ok']:
+                    image_file = attach_image(result, reference, archive)
+                    commit_started = True
+                    db.session.commit()
+                results.append(result)
+            except Exception as exc:
+                db.session.rollback()
+                if image_file and not commit_started:
+                    remove_uncommitted_image(image_file)
+                logger.exception('upload_mixed: error saving question %s', number)
+                results.append({'n': number, 'ok': False, 'error': str(exc)})
+    saved = sum(1 for r in results if r.get('ok'))
+    return jsonify({'ok': True, 'results': results, 'saved': saved, 'failed': len(results) - saved})
+
+
+def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True):
+    """Save parsed mixed questions, optionally leaving the transaction to the caller."""
+    from qb.handlers.mcq import MCQHandler
+    from qb.handlers.mr import MRHandler
+    from qb.handlers.fill import FILLHandler
 
     results = []
     for n, block in enumerate(blocks, 1):
@@ -1479,7 +1527,7 @@ def upload_mixed():
                         'answer': {'correct_option_id': 'opt1'},
                     },
                 }
-                q, error = MCQHandler.save_question(data)
+                q, error = MCQHandler.save_question(data, commit=False)
 
             elif q_type == 'MR':
                 options     = block.get('options', [])
@@ -1502,7 +1550,7 @@ def upload_mixed():
                         'answer': {'correct_option_ids': correct_ids},
                     },
                 }
-                q, error = MRHandler.save_question(data)
+                q, error = MRHandler.save_question(data, commit=False)
 
             else:  # FILL
                 blanks = block.get('blanks', [])
@@ -1552,23 +1600,24 @@ def upload_mixed():
                         'answer': {'correct': answer_correct},
                     },
                 }
-                q, error = FILLHandler.save_question(data)
+                q, error = FILLHandler.save_question(data, commit=False)
 
             if error:
+                db.session.rollback()
                 results.append({'n': n, 'ok': False, 'preview': preview, 'error': error})
             else:
                 q.sync_required = True
-                db.session.commit()
+                if commit:
+                    db.session.commit()
                 results.append({'n': n, 'ok': True, 'id': q.id, 'preview': preview,
                                 'qtype': q_type})
 
         except Exception as e:
+            db.session.rollback()
             logger.exception("upload_mixed: error saving question %d", n)
             results.append({'n': n, 'ok': False, 'preview': preview, 'error': str(e)})
 
-    saved  = sum(1 for r in results if r.get('ok'))
-    failed = len(results) - saved
-    return jsonify({'ok': True, 'results': results, 'saved': saved, 'failed': failed})
+    return results
 
 
 # ==================== MULTI-QUIZ REVIEW SET ==================== #

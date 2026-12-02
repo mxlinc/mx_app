@@ -40,7 +40,7 @@ class MRHandler:
         return generate_question_html(question)
     
     @staticmethod
-    def save_question(data):
+    def save_question(data, commit=True):
         """Save MR question to database using safe pattern."""
         try:
             question_type = data['type']
@@ -51,7 +51,7 @@ class MRHandler:
             question = MRHandler.prepare_html(data['question'])
             final_json = MRHandler.order_json(question)
 
-            q, error = save_question_to_db(question_type, topic, subtopic, level, final_json, data)
+            q, error = save_question_to_db(question_type, topic, subtopic, level, final_json, data, commit=commit)
 
             if error:
                 return None, error

@@ -25,7 +25,7 @@ class MCQHandler:
         return generate_question_html(question)
     
     @staticmethod
-    def save_question(data):
+    def save_question(data, commit=True):
         """Save MCQ question to database using safe pattern."""
         try:
             question_type = data['type']
@@ -36,7 +36,7 @@ class MCQHandler:
             question = MCQHandler.prepare_html(data['question'])
             final_json = MCQHandler.order_json(question)
 
-            q, error = save_question_to_db(question_type, topic, subtopic, level, final_json, data)
+            q, error = save_question_to_db(question_type, topic, subtopic, level, final_json, data, commit=commit)
 
             if error:
                 return None, error
