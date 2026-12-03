@@ -12,10 +12,10 @@ Its existing MCQ-only, Fill-only, and mixed text formats remain available.
 
 1. The `prod.question_upload_token` and `prod.question_upload_job` tables were
    created and verified in `prod` on 2026-11-30, as reported by the administrator.
-   For another database, run [the PostgreSQL migration](migrations/question_upload_jobs.sql)
+   For another database, run [the PostgreSQL migration](../migrations/question_upload_jobs.sql)
    before deployment; replace `prod` and the `ix_prod_` index prefixes if it
    uses another schema. For both existing and new databases, also run
-   [the ZIP migration](migrations/question_upload_job_archive.sql), adjusting
+   [the ZIP migration](../migrations/question_upload_job_archive.sql), adjusting
    the schema as needed. Deploy only after both migrations are applied.
 2. Deploy the application and its dependencies. Ensure `SECRET_KEY` is a strong,
    private value, HTTPS is enabled, and `QIMAGE_PATH` is writable, durable and
@@ -42,6 +42,45 @@ a UUID in `Idempotency-Key`, and exactly one multipart `file` field. The file
 must be either a UTF-8 `.txt` (up to 1 MiB) or a `.zip` (up to 10 MiB),
 containing 1-50 `question=` blocks. No topic, subtopic, level, or type form
 fields are accepted; mixed upload is used and the metadata fields are empty.
+
+### Question file format
+
+Each question starts with `question=` and has a `type=MCQ`, `type=MR`, or
+`type=FILL` line before its type-specific fields. Each field must be on one
+physical line; blank lines between questions are optional. The first `=` on a
+line separates the field name from its value. Unknown field names are ignored.
+Values can contain LaTeX; see [LaTeX authoring guidelines](LATEX_AUTHORING_GUIDELINES.md).
+Those general guidelines include multiline examples, which must be adapted to
+single-line fields for this upload format.
+
+```text
+question=What is $2 + 2$?
+type=MCQ
+opt1=$4$
+opt2=$3$
+
+question=Select both even numbers.
+type=MR
+opt1=$2$
+opt2=$4$
+opt3=$5$
+answer=opt1,opt2
+
+question=Calculate.
+type=FILL
+label1=$2 + 3 =$
+answer=5
+label2=Color
+answer=blue
+```
+
+MCQ and MR require at least two options. MCQ always uses `opt1` as the correct
+answer; MR requires at least two correct option IDs in `answer=`. FILL requires
+one or more `label#=` / `answer=` pairs. A finite numeric answer is stored as a
+number; a nonempty nonnumeric answer is stored as text. Non-finite numeric
+values such as `nan` and `inf` are rejected. Dollar signs surrounding an entire
+FILL answer are stripped before parsing. Each question can independently succeed
+or fail validation.
 
 ### ZIP client format
 
@@ -76,7 +115,7 @@ answer=5
   rules are the same as the existing mixed text upload (`opt1` is the MCQ
   correct answer; MR uses `answer=opt1,opt2`; FILL uses `label#=`/`answer=`).
 * Images are optional; questions without an `image=` line need no image.
-  Multiple questions may reference the same image. Exactly one image can be
+  Multiple questions may reference the same image. At most one image can be
   attached to each question. Alt text is currently saved as an empty string.
 * Image paths are case-sensitive and must match archive entries exactly. Use
   `images/<filename>` with no nested directories. Filenames must start with an
@@ -103,6 +142,8 @@ JSON points to its `/qimage/...` URL. The stored ZIP is removed from the job
 after its final result is committed. A crash or uncertain database commit may
 leave an unreferenced image file; do not remove files referenced by questions.
 
+### Submission and recovery
+
 After the file and job are committed, the response is HTTP 202:
 
 ```json
@@ -111,13 +152,32 @@ After the file and job are committed, the response is HTTP 202:
 
 Replaying the same ID and exact uploaded bytes for the same admin returns HTTP
 200 and the original job ID. A different file with the same ID returns 409.
+The acceptance response always says `submitted`, even on replay; use the status
+endpoint to find the job's current state.
 For ZIPs this includes archive bytes, not just extracted contents: clients must
 persist and reuse both the ID and the original file if the response is lost.
 Jobs are limited to 20
 queued/running and 10 new submissions per admin per minute.
 
 `GET /api/question-upload-jobs/<job_id>` returns `job_id`, `status`,
-`processed`, `total`, and `results` for the job owner.
+`processed`, `total`, and `results` for the job owner. For example:
+
+```json
+{
+  "job_id": "<uuid>",
+  "status": "running",
+  "processed": 1,
+  "total": 2,
+  "results": [
+    {"n": 1, "ok": true, "id": 123, "preview": "What is $2 + 2$?", "qtype": "MCQ"}
+  ]
+}
+```
+
+`results` is ordered by question number; `processed` includes both successful
+and rejected questions. A rejected result has `n`, `ok: false`, and `error`,
+and may also have `preview`. Status is `queued`, `running`, `completed`,
+`partially_failed`, or `failed`.
 
 To process the next question, send
 `POST /api/question-upload-jobs/<job_id>/questions/<number>`, starting at 1.
@@ -128,6 +188,22 @@ it again. Requests out of order return 409. A 429 response includes
 wait 10 seconds after each successful question before requesting the next.
 Continue through rejected questions and report the terminal status
 (`completed`, `partially_failed`, or `failed`).
+
+Each successful processing response includes a `result` object for the
+requested number in addition to the progress fields above. A validation
+failure is still HTTP 200, with `result.ok` set to `false`; continue with the
+next question. To resume, retrieve the job status and request
+`processed + 1` if it is not terminal. If a processing response is lost, retry
+the same question number; the recorded result is returned without creating a
+duplicate.
+
+Errors use `{"error":{"code":"...","message":"..."}}`. Invalid requests and
+files return 400, invalid tokens 401, inaccessible jobs 404, conflicts or
+out-of-order processing 409, oversized uploads 413, and rate limits 429.
+For 429, wait at least the `Retry-After` seconds before retrying. For a
+processing 500 (`processing_error`), retry the same question number; the
+service may already have committed it. Do not retry a rejected question with a
+new number or silently treat it as saved.
 
 The service calls the same mixed-question processor as the interactive upload.
 Each successful question and its result are committed together. If the client

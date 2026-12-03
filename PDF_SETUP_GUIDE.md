@@ -72,7 +72,7 @@ This will install `reportlab>=4.0.0` which is used for the document structure (t
 
 ## Testing the Feature
 
-1. Create or edit an MCQ question following the **LATEX_AUTHORING_GUIDELINES.md**
+1. Create or edit an MCQ question following the [LaTeX authoring guidelines](Client/LATEX_AUTHORING_GUIDELINES.md)
 2. Save the question
 3. Click the "Print" button in the question display page
 4. A PDF should download with properly rendered mathematics
@@ -90,7 +90,7 @@ This will install `reportlab>=4.0.0` which is used for the document structure (t
 
 ## Authoring Guidelines
 
-Follow the strict LaTeX conventions in **LATEX_AUTHORING_GUIDELINES.md**:
+Follow the strict [LaTeX authoring guidelines](Client/LATEX_AUTHORING_GUIDELINES.md):
 
 ### ✓ CORRECT Format
 ```
@@ -169,7 +169,7 @@ For issues with LaTeX installation:
 - **Linux**: Ensure you've installed `texlive-latex-extra` package
 
 For authoring questions:
-- Follow **LATEX_AUTHORING_GUIDELINES.md** strictly
+- Follow the [LaTeX authoring guidelines](Client/LATEX_AUTHORING_GUIDELINES.md) strictly
 - Test in an online LaTeX compiler before adding to questions
 - Use simple, proven LaTeX patterns
 

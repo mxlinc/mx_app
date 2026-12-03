@@ -1,5 +1,8 @@
 # LaTeX Authoring Guidelines for Questions
 
+For the upload service's single-line question-file format, see
+[the upload contract](QUESTION_UPLOAD_SERVICE.md).
+
 ## Overview
 All question content must follow strict LaTeX conventions to ensure consistent rendering across:
 - Web display (MathJax)

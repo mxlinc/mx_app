@@ -18,7 +18,7 @@
 ## How It Works
 
 ### 1. Question Input (Strict LaTeX Format)
-Users author questions following **LATEX_AUTHORING_GUIDELINES.md**:
+Users author questions following [LaTeX authoring guidelines](Client/LATEX_AUTHORING_GUIDELINES.md):
 ```latex
 Stem: Solve for $x$: $$x^2 - 5x + 6 = 0$$
 Options:
@@ -187,7 +187,7 @@ All questions MUST follow these rules (enforced by LaTeX compilation):
    - Linux: `texlive-latex-base` + `texlive-latex-extra`
 
 ### To Author Questions
-1. Read **LATEX_AUTHORING_GUIDELINES.md**
+1. Read the [LaTeX authoring guidelines](Client/LATEX_AUTHORING_GUIDELINES.md)
 2. Understand LaTeX basics for math
 3. Test on web before saving (verify MathJax renders)
 4. Save and test PDF generation
