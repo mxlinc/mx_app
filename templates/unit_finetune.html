@@ -623,7 +623,7 @@
           : `This item is no longer in "${escHtml(item.stored_unit_name)}".`;
         const choices = item.candidates.length
           ? item.candidates.map(candidate =>
-              `<label class="repair-choice"><input type="radio" name="repair-row-${item.row_id}" value="${candidate.au_id}"> ${escHtml(candidate.au_name)}</label>`
+              `<label class="repair-choice"><input type="radio" name="repair-row-${item.row_id}" value="${candidate.au_id}"${item.candidates.length === 1 ? ' checked' : ''}> ${escHtml(candidate.au_name)}</label>`
             ).join('')
           : '<div class="sync-warning">No current unit contains this item.</div>';
         return `<div class="sync-item"><div class="sync-item-title">${escHtml(item.item_code)}</div><div class="sync-item-detail">${reason}</div>${choices}</div>`;
