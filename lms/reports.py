@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from db import db
 from lms.routes import lms_bp
 from models import MyWorkList, Quiz, StudentPresence, UserTable
+from unit_video_quiz_report import report_rows as unit_video_quiz_rows
 
 logger = logging.getLogger(__name__)
 STUDENT_ROLES = ('student', 'student_new', 'new')
@@ -88,6 +89,40 @@ def online_students(now):
         .all()
     )
     return [user_label(user) for user in users]
+
+
+@lms_bp.route('/unit-video-quiz-report')
+@login_required
+def unit_video_quiz_report():
+    if current_user.user_role not in ('admin', 'admin_new'):
+        return 'Forbidden', 403
+
+    raw_threshold = request.args.get('threshold', '10')
+    threshold_digits = raw_threshold.lstrip('0') or '0'
+    error = None
+    status = 200
+    rows = []
+    if not re.fullmatch(r'[0-9]+', raw_threshold) or len(threshold_digits) > 100:
+        error = 'Enter a non-negative whole number (up to 100 digits).'
+        status = 400
+        threshold = 10
+    else:
+        threshold = int(threshold_digits)
+        try:
+            rows = [
+                row for row in unit_video_quiz_rows()
+                if row[0].strip().lower() != 'zz'
+            ]
+        except SQLAlchemyError:
+            db.session.rollback()
+            logger.exception('Unable to load unit video and quiz report')
+            error = 'Unable to load the report. Please try again or contact an administrator.'
+            status = 503
+
+    return render_template(
+        'unit_video_quiz_report.html',
+        rows=rows, threshold=threshold, raw_threshold=raw_threshold, error=error,
+    ), status, {'Cache-Control': 'private, no-store'}
 
 
 @lms_bp.route('/latest-report')

@@ -73,6 +73,36 @@ python -m unittest discover -s tests -p test_finetune_unit_repair.py
 python -m unittest discover -s tests -p test_unit_move_items.py
 ```
 
+## Unit video and quiz report
+
+Run the read-only report using the configured `DATABASE_URL` and `APP_SCHEMA`:
+
+```powershell
+.\venv\Scripts\python.exe .\unit_video_quiz_report.py --output .\unit_video_quiz_report.csv
+```
+
+The CSV has one row per video in unit content order, with unit area, unit
+name, video code, video name, and the number of quiz entries after that video
+and before the next video or end of the unit. Interactions do not interrupt
+the count. Quiz entries before the first video are not included. Counts include
+missing quiz references and repeated entries. Missing videos are labelled
+`Video unavailable`; units without videos have an empty video and count.
+Without `--output`, CSV is written to standard output. The file output is
+UTF-8 with a BOM for Excel.
+
+Admins can also open **Unit Video Quiz Report** from the dashboard. The page
+reads current unit data, excludes the `zz` area (case-insensitive), and marks
+zero quiz counts red and counts above the chosen threshold blue. Enter a
+non-negative whole number and click **Apply**; the default is 10. Units with
+no videos have no quiz count and are not highlighted. The CSV export retains
+all areas.
+
+Run the isolated report tests:
+
+```powershell
+.\venv\Scripts\python.exe -m unittest discover -s tests -p test_unit_video_quiz_report.py
+```
+
 ## Latest Report
 
 The admin dashboard replaces Generate Sheet with **Latest Report** at

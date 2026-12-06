@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unit Video Quiz Report</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo.png') }}">
+  <style>
+    body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: #f4f8fb; color: #1a2d3d; }
+    main { max-width: 1200px; margin: 0 auto; padding: 1.5rem; }
+    section { background: #fff; border: 1px solid #cfe0ed; border-radius: 8px; padding: 1rem; }
+    form { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+    input { width: 7rem; padding: 0.45rem; border: 1px solid #6c8a9e; border-radius: 4px; font: inherit; }
+    button { padding: 0.5rem 1rem; border: 0; border-radius: 4px; background: #2c6e9e; color: #fff; font: inherit; cursor: pointer; }
+    .hint { font-size: 0.9rem; color: #526b7d; }
+    .error { color: #a32121; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 0.7rem; text-align: left; border-bottom: 1px solid #e3edf4; }
+    th { background: #eaf2f8; }
+    .quiz-zero { background: #f8d7da; color: #842029; font-weight: 700; }
+    .quiz-high { background: #cfe2ff; color: #084298; font-weight: 700; }
+    @media (max-width: 600px) {
+      .admin-nav, .admin-nav .nav-links { flex-wrap: wrap; gap: 0.6rem; }
+      main { padding: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  {% set page_title = 'Unit Video Quiz Report' %}
+  {% include '_admin_header.html' %}
+  <main>
+    <section>
+      <form method="get" action="{{ url_for('lms.unit_video_quiz_report') }}">
+        <label for="threshold">Highlight quiz counts greater than</label>
+        <input id="threshold" name="threshold" type="number" min="0" step="1" value="{{ raw_threshold }}" required>
+        <button type="submit">Apply</button>
+      </form>
+      <p class="hint">Red: zero quizzes. Blue: more than the chosen number. Counts cover quizzes after each video until the next video or end of the unit. Area zz is excluded.</p>
+      {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+      {% elif rows %}
+        <div class="table-scroll">
+          <table aria-label="Unit videos and following quiz counts">
+            <thead><tr><th scope="col">Unit Area</th><th scope="col">Unit Name</th><th scope="col">Video Code</th><th scope="col">Video Name</th><th scope="col">Quiz Count</th></tr></thead>
+            <tbody>
+              {% for row in rows %}
+                <tr>
+                  <td>{{ row[0] }}</td><td>{{ row[1] }}</td><td>{{ row[2] }}</td><td>{{ row[3] }}</td>
+                  <td{% if row[4] == 0 %} class="quiz-zero"{% elif row[4] != '' and row[4] > threshold %} class="quiz-high"{% endif %}>{{ row[4] }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p>No units to report.</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>
