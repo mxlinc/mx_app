@@ -1504,11 +1504,7 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True):
                             'error': f"Missing or unknown type= (got {q_type!r}) — skipped"})
             continue
 
-        # Apply <br> prefix for short stems
-        if len(stem_raw.strip()) < 150:
-            stem_latex = ('<br><br>' if q_type == 'FILL' else '<br>') + stem_raw
-        else:
-            stem_latex = stem_raw
+        stem_latex = stem_raw
 
         try:
             if q_type == 'MCQ':

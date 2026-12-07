@@ -166,7 +166,7 @@ class LatestReportTests(unittest.TestCase):
             self.assertNotIn(code, str(records))
         self.assertEqual(response.headers['Cache-Control'], 'private, no-store')
         self.assertEqual(details.headers['Cache-Control'], 'private, no-store')
-        for label in ('Content', 'Actions', 'Dashboard', 'Sign Out'):
+        for label in ('Question', 'Quiz', 'Video', 'Unit', 'Actions', 'Dashboard', 'Sign Out'):
             self.assertIn(label, html)
 
     def test_changed_window_and_legacy_user_fallback(self):
