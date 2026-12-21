@@ -11,7 +11,7 @@ from db import db
 from models import QBank, Quiz, AUnit
 from qb.routes import question_bp, qb_bp, get_handler
 from qb.handlers.common import latex_to_html
-from qb.db_utils import create_question_safely
+from qb.db_utils import create_question_safely, delete_unreferenced_image
 from qb.question_upload import (
     MAX_ARCHIVE_BYTES, MAX_QUESTIONS, UploadError, attach_image, image_references,
     read_archive, read_text, remove_uncommitted_image,
@@ -1064,8 +1064,15 @@ def delete_questions():
             return jsonify({"ok": False,
                             "error": "Cannot delete — remove from quizzes first:\n" + "\n".join(blocked)}), 400
 
+        image_srcs = [
+            ((q.json or {}).get('image') or {}).get('src')
+            for q in QBank.query.filter(QBank.id.in_(question_ids)).all()
+            if isinstance(q.json, dict)
+        ]
         deleted = QBank.query.filter(QBank.id.in_(question_ids)).delete()
         db.session.commit()
+        for image_src in image_srcs:
+            delete_unreferenced_image(image_src)
         logger.info(f"Deleted {deleted} question(s): IDs={question_ids}")
         return jsonify({"ok": True, "deleted_count": deleted,
                         "message": f"Successfully deleted {deleted} question(s)"})

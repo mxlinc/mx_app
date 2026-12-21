@@ -4,6 +4,8 @@ from models import QBank
 from db import db
 from qb.handlers.common import generate_question_html as ensure_question_html, save_image_from_data_url
 import logging
+import os
+import uuid
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +81,51 @@ def rename_image_if_temp(image_path, new_id):
         return image_path
 
 
+def delete_unreferenced_image(image_src):
+    """Delete a replaced question image unless a question or baked quiz still uses it."""
+    from config import QIMAGE_PATH
+    from models import Quiz
+
+    if not image_src or not image_src.startswith('/qimage/'):
+        return
+    filename = image_src[len('/qimage/'):]
+    if not filename or os.path.basename(filename) != filename or '\\' in filename:
+        return
+
+    escaped_src = image_src.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+    needle = f'%"{escaped_src}"%'
+    still_used = (
+        QBank.query.filter(db.cast(QBank.json, db.String).like(needle, escape='\\')).first()
+        or Quiz.query.filter(db.cast(Quiz.questions_json, db.String).like(needle, escape='\\')).first()
+    )
+    if still_used:
+        return
+    try:
+        os.remove(os.path.join(QIMAGE_PATH, filename))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        logger.exception("Could not remove replaced question image %s", filename)
+
+
+def _refresh_quizzes_and_discard_image(question_id, previous_src):
+    """Rebuild quizzes holding a question whose image changed, then drop the old file.
+
+    Quizzes keep a baked copy of each question, so the old file is only deleted
+    once those copies no longer reference it. If the rebuild fails the file is
+    kept, and the question's sync_required flag lets an admin resync later.
+    """
+    from qb.quizzes import rebuild_quizzes_for_question
+    try:
+        rebuild_quizzes_for_question(question_id)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception("Quiz rebuild after image change failed for question %s", question_id)
+        return
+    delete_unreferenced_image(previous_src)
+
+
 def save_question_to_db(question_type, topic, subtopic, level, final_json, data, commit=True):
     """
     Shared image-handling and create/update dispatch used by all question handlers.
@@ -88,6 +135,11 @@ def save_question_to_db(question_type, topic, subtopic, level, final_json, data,
     try:
         question_id = data.get('id')
         image_data_url = data.get('image_data_url')
+
+        previous_image_src = None
+        if question_id:
+            previous = QBank.query.get(question_id)
+            previous_image_src = ((previous.json or {}).get('image') or {}).get('src') if previous else None
 
         # Preserve existing image when editing without a new upload
         existing_image_path = None
@@ -110,7 +162,8 @@ def save_question_to_db(question_type, topic, subtopic, level, final_json, data,
         image_path = None
         if image_data_url:
             img_id = question_id if question_id else new_question_id
-            image_path = save_image_from_data_url(image_data_url, f"{img_id}.png", subdir="qimage")
+            # Unique name: a fixed name keeps the same URL, so browsers show the cached old image.
+            image_path = save_image_from_data_url(image_data_url, f"{img_id}-{uuid.uuid4().hex}.png", subdir="qimage")
             if image_path:
                 if 'image' not in final_json:
                     final_json['image'] = {"src": image_path, "alt": ""}
@@ -121,7 +174,12 @@ def save_question_to_db(question_type, topic, subtopic, level, final_json, data,
 
         # Create or update
         if question_id:
-            return update_question_safely(question_id, question_type, topic, subtopic, level, final_json, image_path)
+            saved, error = update_question_safely(question_id, question_type, topic, subtopic, level, final_json, image_path)
+            if saved and not error:
+                current_src = (saved.json.get('image') or {}).get('src')
+                if current_src != previous_image_src:
+                    _refresh_quizzes_and_discard_image(question_id, previous_image_src)
+            return saved, error
         else:
             return create_question_safely(question_type, topic, subtopic, level, final_json, image_path, question_id=new_question_id, commit=commit)
 
