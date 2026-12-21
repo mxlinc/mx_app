@@ -44,6 +44,16 @@
     return renderMath(el(tag, Object.assign({ text: text }, attrs || {})));
   }
 
+  // One sentence per line: break after . ? ! followed by a space and a capital letter or math,
+  // outside $…$ math. Decimals (0.6) and mid-sentence punctuation are untouched.
+  const MATH_RE = /\$\$[\s\S]+?\$\$|\$[^$]+?\$/g;
+  function sentenceLines(text) {
+    const math = [];
+    const masked = String(text).replace(MATH_RE, m => `\u0000${math.push(m) - 1}\u0000`);
+    return masked.replace(/([.?!])[ \t]+(?=[A-Z("'\u0000])/g, '$1\n')
+      .replace(/\u0000(\d+)\u0000/g, (_, i) => math[Number(i)]);
+  }
+
   function plainLabel(text) {
     return String(text).replace(/\$+/g, '').replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '$1/$2').replace(/\\/g, '');
   }
@@ -200,7 +210,7 @@
     container.innerHTML = '';
     const root = el('div', { class: 'gp-question' });
     container.appendChild(root);
-    root.appendChild(mathText('p', question.instruction, { class: 'gp-instruction' }));
+    root.appendChild(mathText('p', sentenceLines(question.instruction), { class: 'gp-instruction' }));
 
     let visual = null;
     const viewBox = parseViewBox(opts.svg);
@@ -228,12 +238,12 @@
       const lineNode = el('div', { class: 'gp-line' });
       let last = 0;
       line.replace(PLACEHOLDER_RE, (match, id, offset) => {
-        if (offset > last) lineNode.appendChild(document.createTextNode(line.slice(last, offset)));
+        if (offset > last) lineNode.appendChild(document.createTextNode(sentenceLines(line.slice(last, offset))));
         lineNode.appendChild(widgets[id] ? widgets[id].root : document.createTextNode(match));
         last = offset + match.length;
         return match;
       });
-      if (last < line.length) lineNode.appendChild(document.createTextNode(line.slice(last)));
+      if (last < line.length) lineNode.appendChild(document.createTextNode(sentenceLines(line.slice(last))));
       root.appendChild(renderMath(lineNode));
     });
 
@@ -305,9 +315,9 @@
       if (titles[fb.kind]) feedback.appendChild(el('span', { class: 'gp-feedback-title', text: titles[fb.kind] }));
       if (fb.kind === 'solution') {
         feedback.appendChild(mathText('span', answerText(inputDef(fb.input), fb.answer)));
-        feedback.appendChild(mathText('div', fb.solution));
+        feedback.appendChild(mathText('div', sentenceLines(fb.solution)));
       } else if (fb.message) {
-        feedback.appendChild(mathText('span', fb.message));
+        feedback.appendChild(mathText('span', sentenceLines(fb.message)));
       }
       if (fb.error) feedback.appendChild(el('div', { class: 'gp-feedback-error', text: fb.error }));
     }
@@ -478,5 +488,5 @@
     };
   }
 
-  global.GPRenderer = { renderQuestion: renderQuestion, answerText: answerText };
+  global.GPRenderer = { renderQuestion: renderQuestion, answerText: answerText, sentenceLines: sentenceLines };
 })(window);

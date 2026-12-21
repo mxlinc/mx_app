@@ -87,6 +87,19 @@ def try_value(doc, question_id, input_id, value):
 
 
 _PLACEHOLDER = re.compile(r'\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}')
+_MATH = re.compile(r'\$\$[\s\S]+?\$\$|\$[^$]+?\$')
+
+
+def sentence_lines(text):
+    """Mirror of GPRenderer.sentenceLines: one sentence per line, math untouched."""
+    math = []
+
+    def mask(match):
+        math.append(match.group(0))
+        return f'\x00{len(math) - 1}\x00'
+
+    masked = re.sub(r'([.?!])[ \t]+(?=[A-Z("\'\x00])', '\\1\n', _MATH.sub(mask, text))
+    return re.sub(r'\x00(\d+)\x00', lambda m: math[int(m.group(1))], masked)
 
 
 def _box(label):
@@ -99,9 +112,10 @@ def preview(doc, out_path):
     result = validate_document(doc)
     parts = ['<!DOCTYPE html><meta charset="utf-8"><title>GP preview</title>',
              '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">',
-             '<body style="font-family:system-ui;max-width:900px;margin:auto;line-height:1.6">']
+             '<body style="font-family:system-ui;max-width:900px;margin:auto;line-height:1.6">'
+             '<style>p{white-space:pre-line}</style>']
     for index, question in enumerate(doc['questions']):
-        parts.append(f'<hr><h3>{html.escape(question["id"])}</h3><p><b>{html.escape(question["instruction"])}</b></p>')
+        parts.append(f'<hr><h3>{html.escape(question["id"])}</h3><p><b>{html.escape(sentence_lines(question["instruction"]))}</b></p>')
         inputs = {i['id']: i for i in question['inputs']}
         svg = result.svgs.get(index)
         if 'visual' in question and not svg:
@@ -124,14 +138,14 @@ def preview(doc, out_path):
         for line in question.get('content', []):
             rendered, last = [], 0
             for match in _PLACEHOLDER.finditer(line):
-                rendered.append(html.escape(line[last:match.start()]))
+                rendered.append(html.escape(sentence_lines(line[last:match.start()])))
                 input_def = inputs.get(match.group(1))
                 if input_def and input_def['type'] == 'choice':
                     rendered.append(' '.join(_box(f"{o['id']}: {o['label']}") for o in input_def['options']))
                 else:
                     rendered.append(_box(f"{match.group(1)} ({input_def['type'] if input_def else '?'})"))
                 last = match.end()
-            rendered.append(html.escape(line[last:]))
+            rendered.append(html.escape(sentence_lines(line[last:])))
             parts.append(f'<p>{"".join(rendered)}</p>')
     parts.append('<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>'
                  '<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>'
