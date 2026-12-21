@@ -53,7 +53,7 @@
     {% if not submissions %}
       <div class="empty-state">
         <div class="icon">&#128203;</div>
-        <p>No completed quizzes yet. Finish a quiz to see your results here!</p>
+        <p>No completed quizzes or practice sessions yet. Finish one to see it here!</p>
       </div>
     {% else %}
 
@@ -61,7 +61,7 @@
       <thead>
         <tr>
           <th>Code</th>
-          <th>Quiz</th>
+          <th>Quiz / Practice</th>
           <th>Unit</th>
           <th>Score</th>
           <th>Incorrect</th>
@@ -72,10 +72,10 @@
         {% for s in submissions %}
         <tr id="row-{{ loop.index }}">
           <td class="td-code">{{ s.code }}</td>
-          <td class="td-name">{{ s.name.rsplit('_', 1)[0] }}</td>
+          <td class="td-name">{{ s.name if s.type == 'gp' else s.name.rsplit('_', 1)[0] }}</td>
           <td class="td-unit">{{ s.au_name }}</td>
           <td class="td-score">{{ s.score }}</td>
-          <td class="td-incorrect {% if s.incorrect == 'All Correct' %}all-correct{% endif %}">{{ s.incorrect }}</td>
+          <td class="td-incorrect {% if s.incorrect in ('All Correct', 'Complete') %}all-correct{% endif %}">{{ s.incorrect }}</td>
           <td>
             {% if s.quiz_id %}
             <button class="btn-retake"

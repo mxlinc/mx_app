@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ page_title }}</title>
+  <style>
+    body { margin: 0; background: #f4f7fa; font-family: 'Segoe UI', system-ui, sans-serif; color: #1a2d3d; }
+    .gpa-main { max-width: 1100px; margin: 0 auto; padding: 1.25rem; }
+    .gpa-card { background: #fff; border: 1px solid #dde6ee; border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 1.25rem; }
+    .gpa-meta { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9rem; color: #4b6275; margin-bottom: 0.75rem; }
+    .gpa-meta strong { color: #1a2d3d; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid #eef2f6; vertical-align: top; }
+    th { color: #4b6275; font-weight: 600; background: #f7fafc; }
+    .gpa-q { font-weight: 600; background: #fbfcfd; }
+    .o-independent { color: #1b5e20; font-weight: 600; }
+    .o-assisted { color: #0d47a1; font-weight: 600; }
+    .o-incorrect { color: #8c1d18; font-weight: 600; }
+    .o-pending { color: #6c8a9e; }
+    code { background: #f4f6f8; padding: 0 0.3rem; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  {% include '_admin_header.html' %}
+  <main class="gpa-main">
+    <h1 style="font-size:1.2rem;">{{ exercise.code }} · {{ exercise.title }} — {{ student.full_name or student.username }}</h1>
+    {% if not rows %}<p>No attempts yet.</p>{% endif %}
+    {% for row in rows %}
+    <section class="gpa-card">
+      <div class="gpa-meta">
+        <span>Attempt <strong>#{{ row.attempt.id }}</strong> ({{ row.attempt.status.replace('_', ' ') }})</span>
+        <span>Version <strong><a href="/gp/{{ exercise.code }}/preview?version={{ row.version }}" target="_blank" rel="noopener">v{{ row.version }}</a></strong></span>
+        <span>Progress <strong>{{ row.progress }}</strong></span>
+        <span>Outcomes <strong>{{ row.score or 'none resolved yet' }}</strong></span>
+        <span>Started <strong>{{ row.attempt.started_at.strftime('%Y-%m-%d %H:%M') if row.attempt.started_at else '—' }}</strong></span>
+        <span>Completed <strong>{{ row.attempt.completed_at.strftime('%Y-%m-%d %H:%M') if row.attempt.completed_at else '—' }}</strong></span>
+        <span>Elapsed <strong>{% if row.elapsed %}{{ (row.elapsed.total_seconds() // 60) | int }} min {{ (row.elapsed.total_seconds() % 60) | int }} s{% else %}—{% endif %}</strong></span>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Answer</th><th>Key</th><th>Try</th><th>Submitted</th><th>Mistake</th><th>Feedback shown</th><th>Outcome</th><th>Revealed</th><th>Time</th></tr>
+        </thead>
+        <tbody>
+          {% for q in row.questions %}
+          <tr><td class="gpa-q" colspan="9">{{ q.id }} · {{ q.instruction }}</td></tr>
+          {% for i in q.inputs %}
+            {% if i.tries %}
+              {% for t in i.tries %}
+              <tr>
+                {% if loop.first %}<td rowspan="{{ i.tries | length }}">{{ i.label }}</td><td rowspan="{{ i.tries | length }}"><code>{{ i.answer }}</code></td>{% endif %}
+                <td>{{ t.try_number }}</td>
+                <td><code>{{ t.submitted | tojson }}</code></td>
+                <td>{{ t.mistake_code or '' }}</td>
+                <td>{{ t.feedback_shown or '' }}</td>
+                <td class="o-{{ t.outcome or 'pending' }}">{{ t.outcome or (t.is_correct and 'correct' or 'retry') }}</td>
+                <td>{% if t.revealed_answer is not none %}<code>{{ t.revealed_answer }}</code>{% endif %}</td>
+                <td>{{ t.created_at.strftime('%H:%M:%S') if t.created_at else '' }}</td>
+              </tr>
+              {% endfor %}
+            {% else %}
+              <tr><td>{{ i.label }}</td><td><code>{{ i.answer }}</code></td><td colspan="7" class="o-pending">Not answered</td></tr>
+            {% endif %}
+          {% endfor %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endfor %}
+  </main>
+</body>
+</html>

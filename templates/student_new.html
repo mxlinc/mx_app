@@ -22,6 +22,11 @@
       margin-left: auto;
       white-space: nowrap;
     }
+    .item-progress-badge.item-not-started {
+      color: #5b6b7b;
+      background: #f1f4f7;
+      border-color: #d8e0e7;
+    }
   </style>
 {% endblock %}
 
@@ -88,8 +93,19 @@
       <div class="unit-body collapse show" id="unit-{{ uid }}">
         {% for item in unit.work_items %}
           {% set unread_cls = 'item-unread' if item.views == 0 else '' %}
-          {% if item.type == 'quiz' %}
-          <a class="item-row item-quiz {{ unread_cls }}" href="/quiz/execute?user={{ user_id }}&quiz={{ item.quiz_id }}">
+          {% if item.type == 'gp' %}
+          <a class="item-row item-gp {{ unread_cls }}" href="{{ item.url }}" data-same-tab-launch>
+            <span class="item-badge badge-gp">&#129513;</span>
+            <span class="item-name"><span class="item-code-tag item-code-gp">{{ item.code }}</span> : {{ item.name }}</span>
+            {% if item.current %}
+            <span class="item-progress-badge" title="Practice in progress">In Progress [{{ item.current }} of {{ item.total }}]</span>
+            {% else %}
+            <span class="item-progress-badge item-not-started">Not Started</span>
+            {% endif %}
+            <span class="item-arrow">›</span>
+          </a>
+          {% elif item.type == 'quiz' %}
+          <a class="item-row item-quiz {{ unread_cls }}" href="/quiz/execute?user={{ user_id }}&quiz={{ item.quiz_id }}" data-same-tab-launch>
             <span class="item-badge badge-quiz">📝</span>
             <span class="item-name"><span class="item-code-tag">{{ item.code }}</span> : {{ item.name.rsplit('_', 1)[0] }}</span>
             {% if item.answered > 0 and item.answered < item.total_q %}
@@ -144,5 +160,21 @@
           new Blob([JSON.stringify({item_code: code})], {type: 'application/json'}));
       });
     });
+
+    // Restore the list's scroll position after returning from a same-tab quiz or practice.
+    var SCROLL_KEY = 'student-new-scroll';
+    document.querySelectorAll('[data-same-tab-launch]').forEach(function(el) {
+      el.addEventListener('click', function() {
+        sessionStorage.setItem(SCROLL_KEY, String(window.scrollY));
+      });
+    });
+    var savedScroll = sessionStorage.getItem(SCROLL_KEY);
+    if (savedScroll !== null) {
+      sessionStorage.removeItem(SCROLL_KEY);
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+      window.scrollTo(0, Number(savedScroll) || 0);
+    }
+    // A list restored from the back/forward cache may show stale progress.
+    window.addEventListener('pageshow', function(event) { if (event.persisted) window.location.reload(); });
   </script>
 {% endblock %}

@@ -339,10 +339,19 @@
         ? `href="${encodeURI(item.link)}" target="_blank" rel="noopener"`
         : 'href="#" onclick="return false;"';
 
-      const scoreHtml = (item.score != null && item.score !== '')
-        ? `<span class="bdg bdg-score ms-1">${item.score}</span>` : '';
+      const scoreText = (item.score != null && item.score !== '') ? escHtml(item.score) : '';
+      const scoreHtml = !scoreText ? ''
+        : item.detail_link
+          ? `<a class="bdg bdg-score ms-1" href="${encodeURI(item.detail_link)}" target="_blank" rel="noopener" title="Attempt details">${scoreText}</a>`
+          : `<span class="bdg bdg-score ms-1">${scoreText}</span>`;
+      const progressHtml = item.progress
+        ? (item.detail_link
+          ? `<a class="bdg bdg-views ms-1" href="${encodeURI(item.detail_link)}" target="_blank" rel="noopener" title="Attempt details">${escHtml(item.progress)}</a>`
+          : `<span class="bdg bdg-views ms-1">${escHtml(item.progress)}</span>`)
+        : '';
       const viewsHtml = (item.views > 0)
         ? `<span class="bdg bdg-views ms-1">${item.views}</span>` : '';
+      const typeIcon = item.type === 'gp' ? '<span title="Guided Practice">&#129513;</span> ' : '';
 
       const aClass = item.status === 'assigned' ? 'btn-a-on' : 'btn-a-off';
 
@@ -350,10 +359,10 @@
       <div class="work-row" data-row-id="${item.id}" data-status="${item.status}">
         <button class="btn-st ${aClass}" title="Set Assigned"
                 onclick="setStatus(${item.id}, 'assigned', this)">A</button>
-        <a class="item-code" ${linkAttrs}>${item.item_code}</a>
+        <a class="item-code" ${linkAttrs}>${typeIcon}${item.item_code}</a>
         <span class="${nameClass}">${item.display_name}</span>
         ${statusBadge(item.status)}
-        ${scoreHtml}${viewsHtml}
+        ${scoreHtml}${progressHtml}${viewsHtml}
         <span class="btn-right-grp">
           <button class="btn-st btn-f" title="Set Future"
                   onclick="setStatus(${item.id}, 'future', this)">F</button>

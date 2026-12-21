@@ -9,7 +9,7 @@ from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
 from db import db
-from models import AUnit, GPExercise
+from models import AUnit, GPAttempt, GPExercise, GPResponse, GPVersion, UserTable
 from gp import service
 from gp.grading import evaluate_try
 from gp.service import GPError
@@ -198,6 +198,58 @@ def gp_preview_grade():
     return jsonify({'ok': True, **result})
 
 
+# ── Admin attempt inspection and version preview ─────────────────────────
+
+@gp_bp.get('/gp/<code>/preview')
+@admin_page
+def gp_version_preview(code):
+    """Preview a specific published version (the one a student's attempt is pinned to)."""
+    exercise = GPExercise.query.filter_by(code=code).first_or_404()
+    number = request.args.get('version', type=int)
+    query = GPVersion.query.filter_by(exercise_id=exercise.id)
+    version = (query.filter_by(version=number).first() if number
+               else query.order_by(GPVersion.version.desc()).first())
+    if not version:
+        abort(404)
+    return render_template('gp_preview.html', page_title=f'{exercise.code} v{version.version} preview',
+                           code=exercise.code, version=version.version, document=version.document)
+
+
+@gp_bp.get('/gp/admin/attempts')
+@admin_page
+def gp_admin_attempts():
+    from gp.attempts import outcome_counts, progress_label, score_label
+    student = db.session.get(UserTable, request.args.get('student', type=int) or 0)
+    exercise = GPExercise.query.filter_by(code=request.args.get('gp', '')).first()
+    if not student or not exercise:
+        abort(404)
+    rows = []
+    for attempt in (GPAttempt.query.filter_by(user_id=student.id, exercise_id=exercise.id)
+                    .order_by(GPAttempt.id.desc()).all()):
+        version = db.session.get(GPVersion, attempt.version_id)
+        questions = version.document['questions']
+        responses = (GPResponse.query.filter_by(attempt_id=attempt.id)
+                     .order_by(GPResponse.created_at, GPResponse.id).all())
+        by_input = {}
+        for response in responses:
+            by_input.setdefault((response.question_id, response.input_id), []).append(response)
+        end = attempt.completed_at or attempt.last_activity_at
+        rows.append({
+            'attempt': attempt,
+            'version': version.version,
+            'progress': progress_label(attempt, len(questions)),
+            'score': score_label(outcome_counts(attempt.id)),
+            'elapsed': end - attempt.started_at if end and attempt.started_at else None,
+            'questions': [{
+                'id': q['id'], 'instruction': q['instruction'],
+                'inputs': [{'id': i['id'], 'label': i['label'], 'answer': i['answers'][0],
+                            'tries': by_input.get((q['id'], i['id']), [])} for i in q['inputs']],
+            } for q in questions],
+        })
+    return render_template('gp_attempts.html', page_title=f'{exercise.code} · {student.full_name or student.username}',
+                           exercise=exercise, student=student, rows=rows)
+
+
 # ── Token upload API (Client/GP_AUTHORING.md) ────────────────────────────
 
 def _upload_error(status, code, message, **extra):
@@ -249,3 +301,7 @@ def gp_upload_api():
         return replay(existing)
     logger.info('GP uploaded via API: %s by %s', exercise.code, user.username)
     return accepted(exercise, 201, result.warnings)
+
+
+# Student routes register on the same blueprint.
+from gp import student_routes  # noqa: E402,F401

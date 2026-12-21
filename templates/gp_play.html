@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ payload.title }}</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/gp.css') }}">
+</head>
+<body class="gp-play-body">
+  <header class="gp-play-header">
+    <a class="gp-back" id="gp-back" href="{{ back_url }}">&larr; Back</a>
+    <h1 class="gp-play-title">{{ payload.title }}</h1>
+    <span class="gp-play-counter" id="gp-counter" aria-live="polite">Question {{ payload.index + 1 }} of {{ payload.total }}</span>
+  </header>
+  <main class="gp-play-main" id="gp-main"></main>
+
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="{{ url_for('static', filename='js/gp-renderer.js') }}"></script>
+  <script>window.GP_PLAY = {{ payload | tojson }}; window.GP_BACK_URL = {{ back_url | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/gp-play.js') }}"></script>
+</body>
+</html>

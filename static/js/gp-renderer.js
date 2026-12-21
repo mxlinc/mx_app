@@ -306,6 +306,7 @@
       } else if (fb.message) {
         feedback.appendChild(mathText('span', fb.message));
       }
+      if (fb.error) feedback.appendChild(el('div', { class: 'gp-feedback-error', text: fb.error }));
     }
 
     function focusInput(id) {
@@ -383,8 +384,21 @@
       checkComplete();
     }
 
-    function acknowledge() {
-      if (!state.pending) return;
+    async function acknowledge() {
+      if (!state.pending || busy.__next) return;
+      if (typeof opts.acknowledge === 'function') {
+        busy.__next = true;
+        nextButton.disabled = true;
+        try {
+          await opts.acknowledge(state.pending);
+        } catch (err) {
+          showFeedback(Object.assign({}, state.feedback, { error: (err && err.message) || 'Could not save. Try again.' }));
+          return;
+        } finally {
+          busy.__next = false;
+          nextButton.disabled = false;
+        }
+      }
       const id = state.pending;
       state.pending = null;
       state.inputs[id].status = 'resolved';
@@ -428,7 +442,9 @@
         if (!s) return;
         state.inputs[input.id] = Object.assign(state.inputs[input.id], s);
         if (s.value !== null && s.value !== undefined && input.type !== 'choice') widgets[input.id].set(s.value);
-        if (s.status === 'resolved' || s.status === 'revealed') lastSignature[input.id] = JSON.stringify(s.value);
+        if (s.status === 'resolved' || s.status === 'revealed' || s.status === 'retry') {
+          lastSignature[input.id] = JSON.stringify(s.value);
+        }
       });
       state.pending = saved.pending || null;
       showFeedback(saved.feedback || null);

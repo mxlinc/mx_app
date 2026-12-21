@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ page_title }}</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/gp.css') }}">
+  <style>
+    body { margin: 0; background: #f4f7fa; font-family: 'Segoe UI', system-ui, sans-serif; color: #1a2d3d; }
+    .gpv-main { max-width: 860px; margin: 0 auto; padding: 1.25rem; }
+    .gpv-note { font-size: 0.9rem; color: #4b6275; margin-bottom: 1rem; }
+    .gpv-card { background: #fff; border: 1px solid #dde6ee; border-radius: 10px; padding: 1.25rem 1.5rem; margin-bottom: 1rem; }
+    .gpv-card h2 { font-size: 0.95rem; color: #4b6275; margin: 0 0 0.75rem; }
+    .gpv-done { margin-top: 0.75rem; color: #2e7d32; font-weight: 600; }
+  </style>
+</head>
+<body>
+  {% include '_admin_header.html' %}
+  <main class="gpv-main">
+    <p class="gpv-note">
+      Preview of <strong>{{ code }}</strong> version {{ version }}, exactly as pinned for students.
+      Answers here are graded but never saved. <a href="/gp/{{ code }}/edit">Open the editor</a>.
+    </p>
+    <div id="gpv-questions"></div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="{{ url_for('static', filename='js/gp-renderer.js') }}"></script>
+  <script>
+  (async function () {
+    const doc = {{ document | tojson }};
+    const host = document.getElementById('gpv-questions');
+    const validation = await (await fetch('/gp/api/validate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ document: doc }),
+    })).json();
+    async function submit(input, raw, tryNumber) {
+      const data = await (await fetch('/gp/api/preview/grade', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: input, raw: raw, try: tryNumber }),
+      })).json();
+      if (!data.ok) throw new Error(data.error || 'Preview grading failed.');
+      return data;
+    }
+    doc.questions.forEach((question, index) => {
+      const card = document.createElement('section');
+      card.className = 'gpv-card';
+      const heading = document.createElement('h2');
+      heading.textContent = `Question ${index + 1} of ${doc.questions.length} · ${question.id}`;
+      const body = document.createElement('div');
+      const done = document.createElement('div');
+      done.className = 'gpv-done';
+      done.hidden = true;
+      done.textContent = '✓ Question complete in preview.';
+      card.append(heading, body, done);
+      host.appendChild(card);
+      const preview = (validation.previews || {})[index] || {};
+      GPRenderer.renderQuestion(body, question, { svg: preview.svg, submit: submit, onComplete: () => { done.hidden = false; } });
+    });
+  })();
+  </script>
+</body>
+</html>

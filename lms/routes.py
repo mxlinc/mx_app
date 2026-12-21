@@ -1121,22 +1121,51 @@ def student_home_new():
         for i in Interaction.query.filter(Interaction.lesson_code.in_(i_codes)).all():
             interaction_names[i.lesson_code] = i.display_name
 
+    gp_codes = {r.item_code for rows in work_by_unit.values() for r in rows if r.item_code.startswith('GP-')}
+    gp_info = {}
+    if gp_codes:
+        from gp.attempts import current_attempt
+        from models import GPVersion
+        for exercise in GPExercise.query.filter(GPExercise.code.in_(gp_codes)).all():
+            attempt = current_attempt(current_user.id, exercise.id)
+            version = db.session.get(GPVersion, attempt.version_id if attempt else exercise.published_version_id) \
+                if (attempt or exercise.published_version_id) else None
+            gp_info[exercise.code] = {
+                'title': version.document['title'] if version else exercise.title,
+                'total': len(version.document['questions']) if version else 0,
+                'current': attempt.state['question_index'] + 1 if attempt and attempt.status == 'in_progress' else None,
+                'completed': bool(attempt and attempt.status == 'completed'),
+            }
+
     # ── 5. Assemble template-ready structure ───────────────────────────────
-    # Only show a unit if it has at least one assigned quiz; videos ride along.
+    # Only show a unit if it has at least one assigned quiz or GP; videos ride along.
     units = []
     for au_name in ordered_au_names:
         rows = work_by_unit.get(au_name, [])
         if not rows:
             continue
-        has_assigned_quiz = any(
-            r.item_code.startswith('Q-') and r.status == 'assigned'
+        has_assigned_activity = any(
+            (r.item_code.startswith('Q-') or r.item_code.startswith('GP-')) and r.status == 'assigned'
             for r in rows
         )
-        if not has_assigned_quiz:
+        if not has_assigned_activity:
             continue
         items = []
         for row in rows:
-            if row.item_code.startswith('Q-'):
+            if row.item_code.startswith('GP-'):
+                info = gp_info.get(row.item_code)
+                if not info or info['completed']:
+                    continue
+                items.append({
+                    'code':    row.item_code,
+                    'type':    'gp',
+                    'name':    info['title'],
+                    'url':     url_for('gp.gp_execute', gp=row.item_code),
+                    'views':   row.views or 0,
+                    'current': info['current'],
+                    'total':   info['total'],
+                })
+            elif row.item_code.startswith('Q-'):
                 items.append({
                     'code':    row.item_code,
                     'type':    'quiz',
@@ -1201,11 +1230,11 @@ def student_submissions():
 
     done_rows = (MyWorkList.query
                  .filter_by(user=username, status='done')
-                 .filter(MyWorkList.item_code.like('Q-%'))
+                 .filter(db.or_(MyWorkList.item_code.like('Q-%'), MyWorkList.item_code.like('GP-%')))
                  .order_by(MyWorkList.last_updated.desc())
                  .all())
 
-    q_codes = [r.item_code for r in done_rows]
+    q_codes = [r.item_code for r in done_rows if r.item_code.startswith('Q-')]
     quiz_titles = {}
     quiz_ids    = {}
     if q_codes:
@@ -1213,17 +1242,33 @@ def student_submissions():
             quiz_titles[q.quiz_code] = q.title
             quiz_ids[q.quiz_code]    = q.id
 
-    submissions = [
-        {
+    # A GP appears only when its attempt really completed (not when an admin marked it done).
+    completed_gp = {}
+    gp_codes = [r.item_code for r in done_rows if r.item_code.startswith('GP-')]
+    if gp_codes:
+        from gp.attempts import current_attempt
+        for exercise in GPExercise.query.filter(GPExercise.code.in_(gp_codes)).all():
+            attempt = current_attempt(current_user.id, exercise.id)
+            if attempt and attempt.status == 'completed':
+                completed_gp[exercise.code] = exercise.title
+
+    submissions = []
+    for r in done_rows:
+        if r.item_code.startswith('GP-'):
+            if r.item_code not in completed_gp:
+                continue
+            submissions.append({'code': r.item_code, 'name': completed_gp[r.item_code], 'au_name': r.au_name,
+                                'score': 'Complete', 'incorrect': 'Complete', 'quiz_id': None, 'type': 'gp'})
+            continue
+        submissions.append({
             'code':      r.item_code,
             'name':      quiz_titles.get(r.item_code, r.item_code),
             'au_name':   r.au_name,
             'score':     r.score or '—',
             'incorrect': r.incorrect or '—',
             'quiz_id':   quiz_ids.get(r.item_code),
-        }
-        for r in done_rows
-    ]
+            'type':      'quiz',
+        })
 
     return render_template("student_submissions.html",
                            submissions=submissions,
@@ -1994,6 +2039,24 @@ def unit_finetune_work():
         for v in Video.query.filter(Video.lesson_code.in_(v_codes)).all():
             video_info[v.lesson_code] = v.display_name
 
+    gp_rows_info = {}
+    gp_codes_active = {r.item_code for r in active_rows if r.item_code.startswith('GP-')}
+    if gp_codes_active:
+        from gp.attempts import current_attempt, outcome_counts, progress_label, score_label
+        from models import GPVersion
+        for exercise in GPExercise.query.filter(GPExercise.code.in_(gp_codes_active)).all():
+            attempt = current_attempt(student.id, exercise.id)
+            version_id = attempt.version_id if attempt else exercise.published_version_id
+            version = db.session.get(GPVersion, version_id) if version_id else None
+            total = len(version.document['questions']) if version else 0
+            gp_rows_info[exercise.code] = {
+                'title': exercise.title,
+                'link': f'/gp/{exercise.code}/preview?version={version.version}' if version else None,
+                'detail_link': f'/gp/admin/attempts?student={student.id}&gp={exercise.code}',
+                'score': score_label(outcome_counts(attempt.id)) if attempt else None,
+                'progress': progress_label(attempt, total),
+            }
+
     # ── Active units (not parked) ─────────────────────────────────────────
     active_au_names = [name for name in rows_by_unit if name not in parked_au_names]
     unit_rows_for_active = (AUnit.query
@@ -2075,6 +2138,22 @@ def unit_finetune_work():
                     'link': row.item_detail,
                     'status': row.status or 'assigned',
                     'score': None,
+                    'incorrect': None,
+                    'views': row.views or 0,
+                    'questions_answered': 0,
+                })
+            elif row.item_code.startswith('GP-'):
+                info = gp_rows_info.get(row.item_code, {})
+                items.append({
+                    'id': row.id,
+                    'item_code': row.item_code,
+                    'type': 'gp',
+                    'display_name': info.get('title', row.item_code),
+                    'link': info.get('link'),
+                    'detail_link': info.get('detail_link'),
+                    'status': row.status or 'assigned',
+                    'score': info.get('score'),
+                    'progress': info.get('progress'),
                     'incorrect': None,
                     'views': row.views or 0,
                     'questions_answered': 0,
