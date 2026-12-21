@@ -1,7 +1,7 @@
 """SQLAlchemy models for the application."""
 
 from flask_login import UserMixin
-from sqlalchemy.dialects.postgresql import JSON
+from sqlalchemy.dialects.postgresql import JSON, JSONB
 from db import db
 from config import CURRENT_SCHEMA
 
@@ -300,3 +300,94 @@ class ParkedUnit(db.Model):
     student_id = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.user_table.id', ondelete='CASCADE'), nullable=False)
     unit_id    = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.a_unit.au_id',  ondelete='CASCADE'), nullable=False)
     parked_at  = db.Column(db.DateTime, server_default=db.func.now())
+
+
+# ==================== GUIDED PRACTICE ==================== #
+
+JSONB_TYPE = db.JSON().with_variant(JSONB(), 'postgresql')
+
+
+class GPExercise(db.Model):
+    """Guided Practice exercise: stable code, editable draft and current published version."""
+    __tablename__ = 'gp_exercises'
+    __table_args__ = {'schema': CURRENT_SCHEMA}
+
+    id                   = db.Column(db.Integer, primary_key=True)
+    code                 = db.Column(db.String(20), unique=True)  # GP-0001, assigned from id after insert
+    title                = db.Column(db.String(200), nullable=False)
+    draft_json           = db.Column(JSONB_TYPE)
+    draft_updated_at     = db.Column(db.DateTime)
+    # FK to gp_versions is enforced by the migration; omitted here to avoid a circular create order.
+    published_version_id = db.Column(db.Integer)
+    created_by           = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.user_table.id', ondelete='SET NULL'))
+    created_at           = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    updated_at           = db.Column(db.DateTime, nullable=False, server_default=db.func.now(), onupdate=db.func.now())
+
+
+class GPVersion(db.Model):
+    """Immutable published snapshot of a GP document."""
+    __tablename__ = 'gp_versions'
+    __table_args__ = (
+        db.UniqueConstraint('exercise_id', 'version', name='uq_gp_versions_exercise_version'),
+        {'schema': CURRENT_SCHEMA},
+    )
+
+    id           = db.Column(db.Integer, primary_key=True)
+    exercise_id  = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.gp_exercises.id', ondelete='RESTRICT'), nullable=False)
+    version      = db.Column(db.Integer, nullable=False)
+    document     = db.Column(JSONB_TYPE, nullable=False)
+    published_by = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.user_table.id', ondelete='SET NULL'))
+    published_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+
+class GPAttempt(db.Model):
+    """One student's attempt at a GP, pinned to the version current at first launch."""
+    __tablename__ = 'gp_attempts'
+    __table_args__ = (
+        db.CheckConstraint("status IN ('in_progress', 'completed', 'closed')", name='ck_gp_attempts_status'),
+        db.Index('ix_gp_attempts_user_exercise', 'user_id', 'exercise_id'),
+        db.Index('uq_gp_attempts_current', 'user_id', 'exercise_id', unique=True,
+                 postgresql_where=db.text("status <> 'closed'"),
+                 sqlite_where=db.text("status <> 'closed'")),
+        {'schema': CURRENT_SCHEMA},
+    )
+
+    id               = db.Column(db.Integer, primary_key=True)
+    exercise_id      = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.gp_exercises.id', ondelete='RESTRICT'), nullable=False)
+    version_id       = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.gp_versions.id', ondelete='RESTRICT'), nullable=False)
+    user_id          = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.user_table.id', ondelete='CASCADE'), nullable=False)
+    work_item_id     = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.my_work_list.id', ondelete='SET NULL'))
+    status           = db.Column(db.String(20), nullable=False, default='in_progress', server_default='in_progress')
+    state            = db.Column(JSONB_TYPE, nullable=False)
+    started_at       = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    last_activity_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    completed_at     = db.Column(db.DateTime)
+    closed_at        = db.Column(db.DateTime)
+
+
+class GPResponse(db.Model):
+    """One graded try at one logical answer. Wrong tries are kept separately from revealed answers."""
+    __tablename__ = 'gp_responses'
+    __table_args__ = (
+        db.UniqueConstraint('attempt_id', 'submission_id', name='uq_gp_responses_submission'),
+        db.UniqueConstraint('attempt_id', 'question_id', 'input_id', 'try_number', name='uq_gp_responses_try'),
+        db.CheckConstraint('try_number IN (1, 2)', name='ck_gp_responses_try'),
+        db.CheckConstraint("outcome IS NULL OR outcome IN ('independent', 'assisted', 'incorrect')",
+                           name='ck_gp_responses_outcome'),
+        {'schema': CURRENT_SCHEMA},
+    )
+
+    id              = db.Column(db.Integer, primary_key=True)
+    attempt_id      = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.gp_attempts.id', ondelete='CASCADE'), nullable=False, index=True)
+    submission_id   = db.Column(db.String(36), nullable=False)
+    question_id     = db.Column(db.String(32), nullable=False)
+    input_id        = db.Column(db.String(32), nullable=False)
+    try_number      = db.Column(db.SmallInteger, nullable=False)
+    submitted       = db.Column(JSONB_TYPE, nullable=False)
+    normalized      = db.Column(db.String(100))
+    is_correct      = db.Column(db.Boolean, nullable=False)
+    outcome         = db.Column(db.String(20))  # NULL for a first wrong try that leaves the answer unresolved
+    mistake_code    = db.Column(db.String(32))
+    feedback_shown  = db.Column(db.Text)
+    revealed_answer = db.Column(JSONB_TYPE)
+    created_at      = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
