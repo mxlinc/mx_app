@@ -66,8 +66,14 @@ Each input is placed exactly once, in one of these ways:
 | Regions | `region` on every option | `choice` only |
 
 Coordinates are SVG viewBox units with `x`, `y` at the top-left. Overlays and regions scale
-with the diagram. Allow at least 26 × 32 units for a single integer box, about 56 units wide
-for two digits, and taller boxes for stacked fractions and mixed numbers.
+with the diagram. Suggested overlay sizes: at least 26 × 32 units for one digit, about 56 × 34
+for two or three digits, about 50 × 64 for a stacked fraction and about 90 × 64 for a mixed
+number. Overlays sit in empty space; choice regions should cover the thing being clicked
+(a point and its letter, a table row, a bar) without overlapping each other.
+
+To require a specific form such as "write it in twelfths", print the denominator and ask for
+the numerator with an `integer` input; a `fraction` input accepts any equivalent fraction in
+`equivalent` mode.
 
 ## Hints, default hints and solutions
 
@@ -86,12 +92,17 @@ Each hint has exactly one condition, evaluated against the normalized value of t
 | `not_simplest: true` | equals an answer but is not in simplest form | `fraction` |
 | `sign_error: true` | equals the negation of an answer | `integer`, `decimal`, `percent`, `fraction` |
 
-For `choice`, values are option IDs and only `equals` and `any_of` apply. A hint whose
-condition can match a correct answer is unreachable and produces a warning.
+For `choice`, values are option IDs and only `equals` and `any_of` apply. For fractions and
+mixed numbers, `between` bounds use the same string form, for example
+`{"between": {"min": "0/1", "max": "1/2"}}`. Hints are tried in order and the first match
+wins, so list narrow conditions before broad ones. A hint whose condition can match a correct
+answer, or whose listed values are all caught by an earlier hint, can never be shown and
+produces a warning.
 
 ## Text, LaTeX and placeholders
 
-- LaTeX uses KaTeX delimiters `$…$` and `$$…$$`. Allowed in `instruction`, `content`, input
+- LaTeX uses KaTeX delimiters `$…$` and `$$…$$`; any command KaTeX supports may be used.
+  Allowed in `instruction`, `content`, input
   `label`, option `label`, hint `message`, `default_hint` and `solution`. In JSON, escape
   backslashes: `"$\\frac{5}{4}$"`.
 - `{{input_id}}` placeholders appear only in `content` lines, outside math delimiters.

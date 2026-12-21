@@ -162,6 +162,12 @@ class ValidationTests(unittest.TestCase):
         self.assertTrue(any('forced guess' in m for m in messages))
         self.assertTrue(any('never be shown' in m for m in messages))
 
+    def test_shadowed_hint_warning(self):
+        result = self.validate(lambda d: find_input(d, 'q_ones')['hints'].append(
+            {'equals': 5, 'code': 'LATE', 'message': 'm'}))
+        self.assertTrue(any(w['path'] == 'questions[1].inputs[3].hints[2]' and 'earlier hint' in w['message']
+                            for w in result.warnings), result.warnings)
+
 
 class GPModelTests(unittest.TestCase):
     def setUp(self):

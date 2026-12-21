@@ -244,9 +244,17 @@ class _Checker:
 
     def check_unreachable_hints(self, qid, parts, input_def):
         answers = [parse_authored(input_def['type'], raw) for raw in input_def['answers']]
-        for h_index, hint in enumerate(input_def.get('hints', [])):
+        hints = input_def.get('hints', [])
+        for h_index, hint in enumerate(hints):
             if any(hint_matches(input_def, hint, answer) for answer in answers):
                 self.warn(qid, parts + ['hints', h_index], 'Hint matches a correct answer, so it can never be shown.')
+                continue
+            # A value-list hint is shadowed when every value it lists is caught by an earlier hint.
+            listed = [hint['equals']] if 'equals' in hint else hint.get('any_of')
+            if listed and h_index:
+                values = [parse_authored(input_def['type'], raw) for raw in listed]
+                if all(any(hint_matches(input_def, earlier, value) for earlier in hints[:h_index]) for value in values):
+                    self.warn(qid, parts + ['hints', h_index], 'An earlier hint matches every value this hint lists, so it can never be shown.')
 
 
 def validate_document(doc):

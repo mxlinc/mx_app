@@ -190,7 +190,7 @@ Admin can inspect all attempt details, elapsed time, feedback and history. Show 
 
 ## 9. Authoring skill `/mx-create-gp`
 
-A repository skill (`.github/skills/mx-create-gp/SKILL.md`) takes learning objectives plus optional custom instructions, generates exactly 10 questions, validates them locally against `gp-1.0.schema.json`, `GP_AUTHORING.md` and `GP_EXAMPLE.json`, and uploads the GP as a **draft** to `/gp/list` for review and editing. It never publishes. Instructions given at invocation override these defaults:
+A repository skill (`.github/skills/mx-create-gp/SKILL.md`) takes learning objectives plus optional custom instructions, generates exactly 10 questions, validates them locally against `gp-1.0.schema.json`, `GP_AUTHORING.md` and `GP_EXAMPLE.json`, and uploads the GP as a **draft** to `/gp/list` for review and editing. It never publishes. Its helper `gp_tool.py` (`check`, `preview`, `upload`) runs the server's own validator and grader locally, writes an overlay preview, and uploads with `MX_APP_URL` and `MX_GP_UPLOAD_TOKEN`; drafts are written to the git-ignored `gp_drafts/` folder. Instructions given at invocation override these defaults:
 
 - **Engaging visuals:** use SVG generously, so most questions have a diagram with inputs or choice regions placed on it. Diagram kinds include, but are not limited to, graphs (coordinate planes, bar, line and pie charts), tables, number lines, area and bar models, grids, geometric shapes and simple illustrations of real situations.
 - **Concept over calculation:** each question tests conceptual understanding, with simple arithmetic.
