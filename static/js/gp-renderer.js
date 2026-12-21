@@ -15,7 +15,8 @@
 (function (global) {
   'use strict';
 
-  const PLACEHOLDER_RE = /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g;
+  // {{id}}, or {{4/id}} / {{id/15}}: a fraction with one given part and the input in place of the other.
+  const PLACEHOLDER_RE = /\{\{\s*([A-Za-z0-9_]+)(?:\s*\/\s*([A-Za-z0-9_]+))?\s*\}\}/g;
   const MATH_DELIMITERS = [
     { left: '$$', right: '$$', display: true },
     { left: '$', right: '$', display: false },
@@ -237,9 +238,23 @@
     (question.content || []).forEach(line => {
       const lineNode = el('div', { class: 'gp-line' });
       let last = 0;
-      line.replace(PLACEHOLDER_RE, (match, id, offset) => {
+      line.replace(PLACEHOLDER_RE, (match, first, second, offset) => {
         if (offset > last) lineNode.appendChild(document.createTextNode(sentenceLines(line.slice(last, offset))));
-        lineNode.appendChild(widgets[id] ? widgets[id].root : document.createTextNode(match));
+        let node = document.createTextNode(match);
+        if (second === undefined) {
+          if (widgets[first]) node = widgets[first].root;
+        } else {
+          const inputTop = !/^\d+$/.test(first);
+          const id = inputTop ? first : second;
+          const fixed = inputTop ? second : first;
+          if (widgets[id] && /^\d+$/.test(fixed)) {
+            const given = el('span', { class: 'gp-frac-given', text: fixed });
+            const bar = el('span', { class: 'gp-frac-bar', 'aria-hidden': 'true' });
+            node = el('span', { class: 'gp-frac gp-frac-partial' },
+              inputTop ? [widgets[id].root, bar, given] : [given, bar, widgets[id].root]);
+          }
+        }
+        lineNode.appendChild(node);
         last = offset + match.length;
         return match;
       });

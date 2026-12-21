@@ -25,6 +25,10 @@ _PLACEHOLDER_RE = re.compile(r'\{\{\s*([^{}]*?)\s*\}\}')
 _MATH_RE = re.compile(r'\$\$.+?\$\$|\$[^$]+?\$', re.DOTALL)
 _ID_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,31}$')
 _TRUE_FALSE = {'true', 'false'}
+# A drawn blank (□, \square, \Box, ___) means the answer box is not where the missing number is.
+_BLANK_RE = re.compile(r'\\square|\\Box|□|_{3,}')
+_BLANK_WARNING = ('Do not draw a blank and ask for the number separately; put the input where the number '
+                  'is missing ({{id}} inline, {{4/id}} or {{id/15}} in a fraction, or an overlay on the diagram).')
 
 
 @dataclass
@@ -153,10 +157,21 @@ class _Checker:
                 if _PLACEHOLDER_RE.search(math):
                     self.error(qid, parts, 'Placeholders must be outside $…$ math.')
             for name in _PLACEHOLDER_RE.findall(_MATH_RE.sub('', line)):
+                fixed = None
+                if '/' in name:
+                    # {{4/den}} or {{num/15}}: a fraction with one given part and one integer input.
+                    top, _, bottom = (part.strip() for part in name.partition('/'))
+                    if top.isdigit() != bottom.isdigit():
+                        fixed, name = (top, bottom) if top.isdigit() else (bottom, top)
                 if not _ID_RE.match(name) or name not in input_ids:
                     self.error(qid, parts, f'Placeholder {{{{{name}}}}} does not name an input in this question.')
                     continue
+                if fixed is not None and question['inputs'][input_ids[name]]['type'] != 'integer':
+                    self.error(qid, parts, f'In {{{{n/id}}}} or {{{{id/n}}}}, input "{name}" must be an integer.')
+                    continue
                 counts[name] = counts.get(name, 0) + 1
+            if _BLANK_RE.search(line):
+                self.warn(qid, parts, _BLANK_WARNING)
 
         other_text = [(['instruction'], question['instruction'])]
         for i_index, input_def in enumerate(question['inputs']):
@@ -171,6 +186,8 @@ class _Checker:
         for parts, text in other_text:
             if _PLACEHOLDER_RE.search(text):
                 self.error(qid, base + parts, 'Placeholders are only allowed in content lines.')
+        if _BLANK_RE.search(question['instruction']):
+            self.warn(qid, base + ['instruction'], _BLANK_WARNING)
         return counts
 
     def check_input(self, question, parts, input_def, view_box, placeholder_count):

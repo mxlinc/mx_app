@@ -49,8 +49,14 @@ Read these files first and follow them exactly; they are the source of truth:
 
 Key rules that are easy to get wrong:
 
-- Each input is placed **exactly once**: a `{{id}}` placeholder in a `content` line, an
-  `overlay` on the diagram, or `region`s on every option of a `choice`.
+- Each input is placed **exactly once**: a `{{id}}` placeholder in a `content` line, a
+  fraction part `{{4/id}}` or `{{id/15}}` (integer inputs), an `overlay` on the diagram, or
+  `region`s on every option of a `choice`.
+- **The input goes where the number is missing — that is the point of the interactivity.**
+  Never draw a blank (`□`, `\square`, `\Box`, `___`) and then ask "the missing number is
+  {{id}}" in a separate box. Instead write `2 × {{x}} = 12`, `$\dfrac{2}{3} =$ {{4/den}}`,
+  `$\dfrac{2}{3} =$ {{num/15}}`, or overlay the box on the gap in the diagram. Use `\dfrac`
+  beside an input fraction so both fractions are the same size. `check` warns about drawn blanks.
 - Placeholders go only in `content`, never inside `$…$`.
 - In JSON strings, LaTeX backslashes are doubled: `"$\\frac{3}{4}$"`.
 - `fraction` answers are `"n/d"` strings, `mixed` answers are `"w n/d"` strings, `choice`

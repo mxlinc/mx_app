@@ -62,8 +62,14 @@ Each input is placed exactly once, in one of these ways:
 | Placement | How | Allowed types |
 |---|---|---|
 | Inline | A `{{input_id}}` placeholder in a `content` line | All types (a `choice` renders as buttons) |
+| Fraction part | `{{4/input_id}}` (given numerator 4, input as denominator) or `{{input_id/15}}` in a `content` line | `integer` only |
 | Overlay | `overlay: {x, y, width, height}` over the question's SVG | All except `choice` |
 | Regions | `region` on every option | `choice` only |
+
+**Put the input exactly where the number is missing.** Never draw a blank (`□`, `\square`,
+`\Box`, `___`) and then ask for the missing number in a separate box: the validator warns about
+drawn blanks. Write `2 × {{x}} = 12`, `$\dfrac{2}{3} =$ {{4/den}}`, or overlay the box on the
+blank in the diagram.
 
 Coordinates are SVG viewBox units with `x`, `y` at the top-left. Overlays and regions scale
 with the diagram. Suggested overlay sizes: at least 26 × 32 units for one digit, about 56 × 34

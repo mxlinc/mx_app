@@ -151,6 +151,17 @@ class ValidationTests(unittest.TestCase):
         self.assert_error(lambda d: d['questions'][0]['visual'].update({'svg': SVG_OPEN + '<script/></svg>'}),
                           'Q01', 'questions[0].visual.svg', '<script>')
 
+    def test_fraction_part_placeholder_and_drawn_blank_warning(self):
+        def mutate(d):
+            question = d['questions'][0]
+            question['content'] = ['$\\frac{1}{2} =$ {{6/total}}', '$x = \\square$']
+        result = self.validate(mutate)
+        self.assertEqual(result.errors, [])
+        self.assertTrue(any(w['path'] == 'questions[0].content[1]' and 'drawn blank' not in w['message']
+                            and 'where the number' in w['message'] for w in result.warnings), result.warnings)
+        self.assert_error(lambda d: d['questions'][2].update({'content': ['{{3/as_fraction}}', '{{as_mixed}}']}),
+                          'Q03', 'questions[2].content[0]', 'must be an integer')
+
     def test_warnings(self):
         result = self.validate(lambda d: (
             find_input(d, 'first_error')['options'].pop(),

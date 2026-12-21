@@ -86,7 +86,7 @@ def try_value(doc, question_id, input_id, value):
     return result
 
 
-_PLACEHOLDER = re.compile(r'\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}')
+_PLACEHOLDER = re.compile(r'\{\{\s*([A-Za-z0-9_]+)(?:\s*/\s*([A-Za-z0-9_]+))?\s*\}\}')
 _MATH = re.compile(r'\$\$[\s\S]+?\$\$|\$[^$]+?\$')
 
 
@@ -139,7 +139,16 @@ def preview(doc, out_path):
             rendered, last = [], 0
             for match in _PLACEHOLDER.finditer(line):
                 rendered.append(html.escape(sentence_lines(line[last:match.start()])))
-                input_def = inputs.get(match.group(1))
+                first, second = match.group(1), match.group(2)
+                if second is not None:
+                    top = _box(first) if not first.isdigit() else html.escape(first)
+                    bottom = _box(second) if not second.isdigit() else html.escape(second)
+                    rendered.append('<span style="display:inline-flex;flex-direction:column;align-items:center;'
+                                    f'vertical-align:middle">{top}<span style="border-top:2px solid #000;'
+                                    f'width:100%"></span>{bottom}</span>')
+                    last = match.end()
+                    continue
+                input_def = inputs.get(first)
                 if input_def and input_def['type'] == 'choice':
                     rendered.append(' '.join(_box(f"{o['id']}: {o['label']}") for o in input_def['options']))
                 else:
