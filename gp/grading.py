@@ -228,3 +228,26 @@ def grade(input_def, raw):
     if is_correct(input_def, value):
         return GradeResult(value=value, correct=True)
     return GradeResult(value=value, correct=False, hint=first_matching_hint(input_def, value))
+
+
+def evaluate_try(input_def, raw, try_number):
+    """Apply the retry rules to one submission and return the client-facing result.
+
+    Shapes (shared by admin preview and the student API):
+      {"status": "invalid", "guidance", "incomplete"}       no try consumed
+      {"status": "correct", "outcome": "independent"|"assisted"}
+      {"status": "retry", "hint": {"code", "message"}}      first wrong try
+      {"status": "revealed", "outcome": "incorrect", "answer", "solution"}
+    The returned "grade" key holds the GradeResult for persistence and is not sent to clients.
+    """
+    try:
+        result = grade(input_def, raw)
+    except InvalidSubmission as exc:
+        return {'status': 'invalid', 'guidance': exc.guidance, 'incomplete': exc.incomplete}
+    if result.correct:
+        return {'status': 'correct', 'outcome': 'independent' if try_number == 1 else 'assisted', 'grade': result}
+    if try_number == 1:
+        hint = result.hint or {'code': None, 'message': input_def['default_hint']}
+        return {'status': 'retry', 'hint': {'code': hint['code'], 'message': hint['message']}, 'grade': result}
+    return {'status': 'revealed', 'outcome': 'incorrect', 'answer': input_def['answers'][0],
+            'solution': input_def['solution'], 'grade': result}

@@ -15,6 +15,7 @@ from models import UserTable
 from lms import lms_bp
 from qb import qb_bp, question_bp
 from qb.upload_jobs import upload_jobs_bp
+from gp.routes import gp_bp
 
 # Configure logging
 logging.basicConfig(
@@ -93,6 +94,7 @@ app.register_blueprint(question_bp)
 # QB Blueprint (Question Bank / Quiz Management)
 app.register_blueprint(qb_bp)
 app.register_blueprint(upload_jobs_bp)
+app.register_blueprint(gp_bp)
 
 from lms.reports import init_report_features
 

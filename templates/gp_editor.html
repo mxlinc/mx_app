@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ page_title }}</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/gp.css') }}">
+  <style>
+    body { margin: 0; background: #f4f7fa; font-family: 'Segoe UI', system-ui, sans-serif; color: #1a2d3d; }
+    .gpe-bar {
+      position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid #dde6ee;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 1.25rem;
+    }
+    .gpe-status { font-size: 0.9rem; color: #4b6275; margin-right: auto; }
+    .gpe-status strong { color: #1a2d3d; }
+    .gpe-dirty { color: #b3261e; font-weight: 600; }
+    .gpe-btn {
+      font: inherit; font-size: 0.9rem; padding: 0.4rem 0.9rem; border-radius: 6px; cursor: pointer;
+      border: 1px solid #cfe0ed; background: #fff; color: #1a2d3d;
+    }
+    .gpe-btn:hover { border-color: #2c6e9e; }
+    .gpe-btn-primary { background: #2c6e9e; border-color: #2c6e9e; color: #fff; }
+    .gpe-btn-publish { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+    .gpe-btn-danger { color: #b3261e; }
+    .gpe-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .gpe-main { max-width: 1400px; margin: 0 auto; padding: 1rem 1.25rem 4rem; }
+    .gpe-message { margin: 0 0 1rem; padding: 0.6rem 0.9rem; border-radius: 6px; font-size: 0.9rem; }
+    .gpe-message[data-kind="error"] { background: #fdecea; color: #8c1d18; }
+    .gpe-message[data-kind="ok"] { background: #e8f5e9; color: #1b5e20; }
+    .gpe-message[data-kind="warn"] { background: #fff8e1; color: #6d4c00; }
+    .gpe-card { background: #fff; border: 1px solid #dde6ee; border-radius: 10px; margin-bottom: 1rem; }
+    .gpe-card-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.9rem; border-bottom: 1px solid #eef2f6; }
+    .gpe-card-title { font-weight: 600; flex: 1; }
+    .gpe-handle { cursor: grab; color: #6c8a9e; font-size: 1.1rem; user-select: none; }
+    .gpe-card-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .gpe-card-body > * { min-width: 0; }
+    .gpe-code { border-right: 1px solid #eef2f6; }
+    .gpe-code .CodeMirror { height: auto; min-height: 120px; max-height: 70vh; font-size: 13px; }
+    .gpe-code .CodeMirror-scroll { min-height: 120px; max-height: 70vh; }
+    .gpe-preview { padding: 1rem 1.25rem; }
+    .gpe-preview-empty { color: #6c8a9e; font-style: italic; }
+    .gpe-done { margin-top: 0.75rem; color: #2e7d32; font-weight: 600; }
+    .gpe-issues { list-style: none; margin: 0; padding: 0.5rem 0.9rem; border-top: 1px solid #eef2f6; font-size: 0.85rem; }
+    .gpe-issues:empty { display: none; }
+    .gpe-issues li { padding: 0.15rem 0; cursor: pointer; }
+    .gpe-issues li[data-kind="error"] { color: #8c1d18; }
+    .gpe-issues li[data-kind="warn"] { color: #6d4c00; }
+    .gpe-issues code { background: #f4f6f8; padding: 0 0.3rem; border-radius: 3px; }
+    .gpe-card-header .gpe-card-body { grid-template-columns: 1fr; }
+    .gpe-full { margin-bottom: 1rem; }
+    .gpe-full .CodeMirror { height: 60vh; font-size: 13px; }
+    .gpe-add { width: 100%; padding: 0.75rem; border: 2px dashed #cfe0ed; background: transparent; border-radius: 10px; cursor: pointer; font: inherit; color: #2c6e9e; }
+    @media (max-width: 900px) { .gpe-card-body { grid-template-columns: 1fr; } .gpe-code { border-right: none; border-bottom: 1px solid #eef2f6; } }
+  </style>
+</head>
+<body>
+  {% include '_admin_header.html' %}
+  <div class="gpe-bar">
+    <span class="gpe-status" id="gpe-status">Loading…</span>
+    <button class="gpe-btn" id="gpe-validate" type="button">Validate &amp; preview all</button>
+    <button class="gpe-btn" id="gpe-full-toggle" type="button">Full JSON</button>
+    <button class="gpe-btn gpe-btn-danger" id="gpe-discard" type="button" hidden>Discard draft</button>
+    <button class="gpe-btn gpe-btn-primary" id="gpe-save" type="button">Save draft</button>
+    <button class="gpe-btn gpe-btn-publish" id="gpe-publish" type="button" hidden>Publish</button>
+  </div>
+  <main class="gpe-main">
+    <div class="gpe-message" id="gpe-message" hidden></div>
+    <section class="gpe-full" id="gpe-full" hidden>
+      <div class="gpe-card">
+        <div class="gpe-card-head">
+          <span class="gpe-card-title">Full JSON document</span>
+          <button class="gpe-btn gpe-btn-primary" id="gpe-full-apply" type="button">Apply to cards</button>
+        </div>
+        <div id="gpe-full-editor"></div>
+      </div>
+    </section>
+    <div id="gpe-header-card"></div>
+    <div id="gpe-cards"></div>
+    <button class="gpe-add" id="gpe-add" type="button">+ Add question</button>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="{{ url_for('static', filename='js/gp-renderer.js') }}"></script>
+  <script>window.GP_EDITOR = { code: {{ code | tojson }} };</script>
+  <script src="{{ url_for('static', filename='js/gp-editor.js') }}"></script>
+</body>
+</html>

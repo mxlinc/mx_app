@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import logging
 import os
 from db import db
-from models import UserTable, UserWorks, MXWorks, MXWorkPacks, EmailMessage, DonePacks, ContactSubmission, Video, Interaction, AUnit, Quiz, MyWorkList, UserStreak, ParkedUnit
+from models import UserTable, UserWorks, MXWorks, MXWorkPacks, EmailMessage, DonePacks, ContactSubmission, Video, Interaction, AUnit, Quiz, MyWorkList, UserStreak, ParkedUnit, GPExercise
 from lms.utils import parse_email_content, update_work_with_result
 
 logger = logging.getLogger(__name__)
@@ -1589,9 +1589,15 @@ def units_content(au_id):
         i.lesson_code: {'name': i.display_name, 'file_name': i.file_name}
         for i in Interaction.query.filter(Interaction.lesson_code.in_(codes)).all()
     }
+    gp_map = {g.code: g.title for g in GPExercise.query.filter(GPExercise.code.in_(codes)).all()}
     items = []
     for code in codes:
-        if code.startswith('V-'):
+        if code.startswith('GP-'):
+            items.append({
+                'code': code, 'name': gp_map.get(code, code),
+                'found': code in gp_map, 'type': 'gp',
+            })
+        elif code.startswith('V-'):
             info  = video_map.get(code)
             found = info is not None
             items.append({
@@ -2214,13 +2220,15 @@ def _sync_item_details(codes):
     video_codes = {code for code in code_set if code.startswith('V-')}
     interaction_codes = {code for code in code_set if code.startswith('I-')}
     quiz_codes = {code for code in code_set if code.startswith('Q-')}
+    gp_codes = {code for code in code_set if code.startswith('GP-')}
 
     details = {code: None for code in code_set}
     metadata = {
         code: {
             'type': 'quiz' if code.startswith('Q-') else
                     'video' if code.startswith('V-') else
-                    'interaction' if code.startswith('I-') else 'other',
+                    'interaction' if code.startswith('I-') else
+                    'gp' if code.startswith('GP-') else 'other',
             'display_name': code,
         }
         for code in code_set
@@ -2239,6 +2247,11 @@ def _sync_item_details(codes):
     if quiz_codes:
         for quiz in Quiz.query.filter(Quiz.quiz_code.in_(quiz_codes)).all():
             metadata[quiz.quiz_code]['display_name'] = quiz.title
+
+    if gp_codes:
+        for exercise in GPExercise.query.filter(GPExercise.code.in_(gp_codes)).all():
+            details[exercise.code] = f'/gp/execute?gp={exercise.code}'
+            metadata[exercise.code]['display_name'] = exercise.title
 
     return details, metadata
 

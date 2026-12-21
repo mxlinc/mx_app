@@ -1,0 +1,95 @@
+/* Guided Practice renderer — shared by admin preview and the student player. */
+.gp-question {
+  --gp-ink: #1d2733;
+  --gp-muted: #5b6b7b;
+  --gp-line: #c9d4de;
+  --gp-focus: #1f5fbf;
+  --gp-correct: #2e7d32;
+  --gp-wrong: #b3261e;
+  --gp-reveal: #8a5a00;
+  color: var(--gp-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+.gp-instruction { font-weight: 600; margin: 0 0 1rem; }
+.gp-visual {
+  position: relative;
+  width: 100%;
+  margin: 0 0 1.25rem;
+}
+.gp-visual > .gp-svg, .gp-visual > .gp-svg > svg { display: block; width: 100%; height: 100%; }
+.gp-visual > .gp-svg { position: absolute; inset: 0; }
+.gp-line { margin: 0.6rem 0; }
+
+.gp-widget { display: inline-flex; align-items: center; gap: 0.3rem; vertical-align: middle; }
+.gp-overlay { position: absolute; display: flex; align-items: center; justify-content: center; }
+.gp-overlay .gp-widget { width: 100%; height: 100%; }
+.gp-box {
+  width: 4.5em; min-width: 2.2em; height: 2.1em;
+  font: inherit; text-align: center;
+  border: 2px solid var(--gp-line); border-radius: 6px; background: #fff; color: var(--gp-ink);
+  padding: 0 0.25em;
+}
+.gp-overlay .gp-box { width: 100%; height: 100%; min-width: 0; font-size: clamp(0.7rem, 2.2vw, 1.15rem); }
+.gp-box:focus { outline: 3px solid var(--gp-focus); outline-offset: 1px; border-color: var(--gp-focus); }
+.gp-box:disabled { background: #f4f6f8; color: var(--gp-ink); cursor: not-allowed; }
+.gp-suffix { color: var(--gp-muted); }
+
+.gp-frac { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.gp-frac .gp-box { width: 3em; height: 1.8em; }
+.gp-frac-bar { width: 100%; height: 2px; background: var(--gp-ink); }
+.gp-overlay .gp-frac { height: 100%; width: 100%; }
+.gp-overlay .gp-frac .gp-box { width: 100%; height: calc(50% - 2px); }
+.gp-mixed .gp-whole { width: 2.6em; }
+
+.gp-choices { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; }
+.gp-option {
+  font: inherit; padding: 0.4em 1em; border: 2px solid var(--gp-line); border-radius: 8px;
+  background: #fff; color: var(--gp-ink); cursor: pointer;
+}
+.gp-option:focus-visible, .gp-region:focus-visible { outline: 3px solid var(--gp-focus); outline-offset: 2px; }
+.gp-option:hover:not(:disabled) { border-color: var(--gp-focus); }
+.gp-option:disabled { cursor: not-allowed; opacity: 0.75; }
+.gp-region {
+  position: absolute; background: transparent; border: 2px dashed transparent; border-radius: 8px;
+  cursor: pointer; padding: 0;
+}
+.gp-region:hover:not(:disabled) { border-color: var(--gp-focus); background: rgba(31, 95, 191, 0.08); }
+.gp-region:disabled { cursor: not-allowed; }
+
+/* States: text/icon accompany colour */
+.gp-widget[data-state="correct"] .gp-box, .gp-option[data-state="correct"], .gp-region[data-state="correct"] {
+  border-color: var(--gp-correct); border-style: solid;
+}
+.gp-widget[data-state="retry"] .gp-box, .gp-option[data-state="wrong"], .gp-region[data-state="wrong"] {
+  border-color: var(--gp-wrong); border-style: solid;
+}
+.gp-widget[data-state="revealed"] .gp-box, .gp-option[data-state="revealed"], .gp-region[data-state="revealed"] {
+  border-color: var(--gp-reveal); border-style: solid;
+}
+.gp-region[data-state] { background: rgba(255, 255, 255, 0.15); }
+.gp-mark { font-weight: 700; font-size: 0.9em; }
+.gp-mark-correct { color: var(--gp-correct); }
+.gp-mark-revealed { color: var(--gp-reveal); }
+.gp-overlay .gp-mark { position: absolute; right: -1.1em; top: -0.2em; }
+
+.gp-feedback {
+  margin-top: 1.25rem; padding: 0.85rem 1rem; border-left: 4px solid var(--gp-line);
+  background: #f7f9fb; border-radius: 0 6px 6px 0; min-height: 1.5em;
+}
+.gp-feedback:empty { display: none; }
+.gp-feedback[data-kind="hint"] { border-color: var(--gp-wrong); }
+.gp-feedback[data-kind="guidance"] { border-color: var(--gp-focus); }
+.gp-feedback[data-kind="solution"] { border-color: var(--gp-reveal); }
+.gp-feedback[data-kind="correct"] { border-color: var(--gp-correct); }
+.gp-feedback-title { font-weight: 700; margin-right: 0.35rem; }
+.gp-actions { margin-top: 1rem; }
+.gp-next {
+  font: inherit; font-weight: 600; padding: 0.5em 1.6em; border: none; border-radius: 8px;
+  background: var(--gp-focus); color: #fff; cursor: pointer;
+}
+.gp-next:focus-visible { outline: 3px solid var(--gp-ink); outline-offset: 2px; }
+.gp-visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}

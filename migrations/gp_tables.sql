@@ -9,8 +9,11 @@ CREATE TABLE IF NOT EXISTS prod.gp_exercises (
     draft_updated_at TIMESTAMP WITHOUT TIME ZONE,
     published_version_id INTEGER,
     created_by INTEGER REFERENCES prod.user_table(id) ON DELETE SET NULL,
+    upload_submission_id VARCHAR(36),
+    upload_hash VARCHAR(64),
     created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_gp_exercises_upload UNIQUE (created_by, upload_submission_id)
 );
 
 CREATE TABLE IF NOT EXISTS prod.gp_versions (

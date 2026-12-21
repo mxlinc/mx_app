@@ -310,7 +310,10 @@ JSONB_TYPE = db.JSON().with_variant(JSONB(), 'postgresql')
 class GPExercise(db.Model):
     """Guided Practice exercise: stable code, editable draft and current published version."""
     __tablename__ = 'gp_exercises'
-    __table_args__ = {'schema': CURRENT_SCHEMA}
+    __table_args__ = (
+        db.UniqueConstraint('created_by', 'upload_submission_id', name='uq_gp_exercises_upload'),
+        {'schema': CURRENT_SCHEMA},
+    )
 
     id                   = db.Column(db.Integer, primary_key=True)
     code                 = db.Column(db.String(20), unique=True)  # GP-0001, assigned from id after insert
@@ -320,6 +323,8 @@ class GPExercise(db.Model):
     # FK to gp_versions is enforced by the migration; omitted here to avoid a circular create order.
     published_version_id = db.Column(db.Integer)
     created_by           = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.user_table.id', ondelete='SET NULL'))
+    upload_submission_id = db.Column(db.String(36))  # API uploads only; makes retries idempotent
+    upload_hash          = db.Column(db.String(64))
     created_at           = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
     updated_at           = db.Column(db.DateTime, nullable=False, server_default=db.func.now(), onupdate=db.func.now())
 
