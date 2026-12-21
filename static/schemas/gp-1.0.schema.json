@@ -1,0 +1,282 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mx-app/schemas/gp-1.0.schema.json",
+  "title": "MX Learning Guided Practice document",
+  "description": "Portable Guided Practice (GP) authoring document, schema version 1.0. The application-owned GP code, unit membership and publication version are not part of this document. Rules that JSON Schema cannot express (unique IDs, placements, viewBox bounds, SVG safety, LaTeX placement, answer semantics) are documented in Client/GP_AUTHORING.md and enforced by the server.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "title", "questions"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "title": {"$ref": "#/$defs/shortText"},
+    "objectives": {
+      "description": "Optional learning objectives the GP targets. Informational only.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/text"},
+      "maxItems": 20
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {"$ref": "#/$defs/question"}
+    }
+  },
+  "$defs": {
+    "id": {
+      "description": "Identifier used for questions, inputs and options. Letters, digits and underscores; starts with a letter.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+    },
+    "code": {
+      "description": "Mistake code recorded when a hint matches.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,31}$"
+    },
+    "shortText": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S"},
+    "text": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S"},
+    "rect": {
+      "description": "Rectangle in SVG viewBox units. x and y are the top-left corner.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "width": {"type": "number", "exclusiveMinimum": 0},
+        "height": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "integerValue": {"type": "integer"},
+    "decimalValue": {
+      "description": "A JSON number or a decimal string such as \"0.5\" or \"-1.25\".",
+      "anyOf": [
+        {"type": "number"},
+        {"type": "string", "pattern": "^-?([0-9]+(\\.[0-9]+)?|\\.[0-9]+)$"}
+      ]
+    },
+    "fractionValue": {
+      "description": "\"numerator/denominator\", for example \"5/4\" or \"-3/8\". Denominator must not be zero.",
+      "type": "string",
+      "pattern": "^-?[0-9]+/0*[1-9][0-9]*$"
+    },
+    "mixedValue": {
+      "description": "\"whole numerator/denominator\", for example \"1 1/4\". Whole is at least 1; the fractional part must be proper.",
+      "type": "string",
+      "pattern": "^0*[1-9][0-9]* [0-9]+/0*[1-9][0-9]*$"
+    },
+    "hintBase": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {"$ref": "#/$defs/code"},
+        "message": {"$ref": "#/$defs/text"}
+      }
+    },
+    "hintInteger": {
+      "allOf": [{"$ref": "#/$defs/hintBase"}],
+      "additionalProperties": false,
+      "properties": {
+        "code": true, "message": true,
+        "equals": {"$ref": "#/$defs/integerValue"},
+        "equals_exact": {"type": "string", "minLength": 1},
+        "any_of": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/integerValue"}},
+        "between": {
+          "type": "object", "additionalProperties": false, "required": ["min", "max"],
+          "properties": {"min": {"$ref": "#/$defs/integerValue"}, "max": {"$ref": "#/$defs/integerValue"}}
+        },
+        "sign_error": {"const": true}
+      },
+      "oneOf": [
+        {"required": ["equals"]}, {"required": ["equals_exact"]}, {"required": ["any_of"]},
+        {"required": ["between"]}, {"required": ["sign_error"]}
+      ]
+    },
+    "hintDecimal": {
+      "allOf": [{"$ref": "#/$defs/hintBase"}],
+      "additionalProperties": false,
+      "properties": {
+        "code": true, "message": true,
+        "equals": {"$ref": "#/$defs/decimalValue"},
+        "equals_exact": {"type": "string", "minLength": 1},
+        "any_of": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/decimalValue"}},
+        "between": {
+          "type": "object", "additionalProperties": false, "required": ["min", "max"],
+          "properties": {"min": {"$ref": "#/$defs/decimalValue"}, "max": {"$ref": "#/$defs/decimalValue"}}
+        },
+        "sign_error": {"const": true}
+      },
+      "oneOf": [
+        {"required": ["equals"]}, {"required": ["equals_exact"]}, {"required": ["any_of"]},
+        {"required": ["between"]}, {"required": ["sign_error"]}
+      ]
+    },
+    "hintFraction": {
+      "allOf": [{"$ref": "#/$defs/hintBase"}],
+      "additionalProperties": false,
+      "properties": {
+        "code": true, "message": true,
+        "equals": {"$ref": "#/$defs/fractionValue"},
+        "equals_exact": {"$ref": "#/$defs/fractionValue"},
+        "any_of": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/fractionValue"}},
+        "between": {
+          "type": "object", "additionalProperties": false, "required": ["min", "max"],
+          "properties": {"min": {"$ref": "#/$defs/fractionValue"}, "max": {"$ref": "#/$defs/fractionValue"}}
+        },
+        "not_simplest": {"const": true},
+        "sign_error": {"const": true}
+      },
+      "oneOf": [
+        {"required": ["equals"]}, {"required": ["equals_exact"]}, {"required": ["any_of"]},
+        {"required": ["between"]}, {"required": ["not_simplest"]}, {"required": ["sign_error"]}
+      ]
+    },
+    "hintMixed": {
+      "allOf": [{"$ref": "#/$defs/hintBase"}],
+      "additionalProperties": false,
+      "properties": {
+        "code": true, "message": true,
+        "equals": {"$ref": "#/$defs/mixedValue"},
+        "equals_exact": {"$ref": "#/$defs/mixedValue"},
+        "any_of": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/mixedValue"}},
+        "between": {
+          "type": "object", "additionalProperties": false, "required": ["min", "max"],
+          "properties": {"min": {"$ref": "#/$defs/mixedValue"}, "max": {"$ref": "#/$defs/mixedValue"}}
+        }
+      },
+      "oneOf": [
+        {"required": ["equals"]}, {"required": ["equals_exact"]}, {"required": ["any_of"]},
+        {"required": ["between"]}
+      ]
+    },
+    "hintChoice": {
+      "allOf": [{"$ref": "#/$defs/hintBase"}],
+      "additionalProperties": false,
+      "properties": {
+        "code": true, "message": true,
+        "equals": {"$ref": "#/$defs/id"},
+        "any_of": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/id"}}
+      },
+      "oneOf": [{"required": ["equals"]}, {"required": ["any_of"]}]
+    },
+    "option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "label": {"$ref": "#/$defs/shortText"},
+        "region": {"$ref": "#/$defs/rect"}
+      }
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "type", "answers", "default_hint", "solution"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "label": {"$ref": "#/$defs/shortText"},
+        "type": {"enum": ["integer", "decimal", "fraction", "mixed", "percent", "choice"]},
+        "overlay": {"$ref": "#/$defs/rect"},
+        "answers": {"type": "array", "minItems": 1, "maxItems": 10},
+        "tolerance": {"type": "number", "minimum": 0},
+        "mode": {"enum": ["equivalent", "simplest"]},
+        "proper": {"type": "boolean"},
+        "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": {"$ref": "#/$defs/option"}},
+        "hints": {"type": "array", "maxItems": 10},
+        "default_hint": {"$ref": "#/$defs/text"},
+        "solution": {"$ref": "#/$defs/text"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"type": {"const": "integer"}}},
+          "then": {
+            "properties": {
+              "answers": {"items": {"$ref": "#/$defs/integerValue"}},
+              "hints": {"items": {"$ref": "#/$defs/hintInteger"}}
+            },
+            "not": {"anyOf": [{"required": ["tolerance"]}, {"required": ["mode"]}, {"required": ["proper"]}, {"required": ["options"]}]}
+          }
+        },
+        {
+          "if": {"properties": {"type": {"enum": ["decimal", "percent"]}}},
+          "then": {
+            "properties": {
+              "answers": {"items": {"$ref": "#/$defs/decimalValue"}},
+              "hints": {"items": {"$ref": "#/$defs/hintDecimal"}}
+            },
+            "not": {"anyOf": [{"required": ["mode"]}, {"required": ["proper"]}, {"required": ["options"]}]}
+          }
+        },
+        {
+          "if": {"properties": {"type": {"const": "fraction"}}},
+          "then": {
+            "properties": {
+              "answers": {"items": {"$ref": "#/$defs/fractionValue"}},
+              "hints": {"items": {"$ref": "#/$defs/hintFraction"}}
+            },
+            "not": {"anyOf": [{"required": ["tolerance"]}, {"required": ["options"]}]}
+          }
+        },
+        {
+          "if": {"properties": {"type": {"const": "mixed"}}},
+          "then": {
+            "properties": {
+              "answers": {"items": {"$ref": "#/$defs/mixedValue"}},
+              "hints": {"items": {"$ref": "#/$defs/hintMixed"}}
+            },
+            "not": {"anyOf": [{"required": ["tolerance"]}, {"required": ["mode"]}, {"required": ["proper"]}, {"required": ["options"]}]}
+          }
+        },
+        {
+          "if": {"properties": {"type": {"const": "choice"}}},
+          "then": {
+            "required": ["options"],
+            "properties": {
+              "answers": {"items": {"$ref": "#/$defs/id"}},
+              "hints": {"items": {"$ref": "#/$defs/hintChoice"}},
+              "options": {
+                "anyOf": [
+                  {"items": {"required": ["region"]}},
+                  {"items": {"not": {"required": ["region"]}}}
+                ]
+              }
+            },
+            "not": {"anyOf": [{"required": ["overlay"]}, {"required": ["tolerance"]}, {"required": ["mode"]}, {"required": ["proper"]}]}
+          }
+        }
+      ]
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "instruction", "inputs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "objective": {"$ref": "#/$defs/text"},
+        "instruction": {"$ref": "#/$defs/text"},
+        "input_sequence": {"enum": ["free", "strict"], "default": "free"},
+        "visual": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["description", "svg"],
+          "properties": {
+            "description": {"$ref": "#/$defs/text"},
+            "svg": {"type": "string", "pattern": "^\\s*<svg[\\s>]", "maxLength": 100000}
+          }
+        },
+        "content": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {"$ref": "#/$defs/text"}
+        },
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {"$ref": "#/$defs/input"}
+        }
+      }
+    }
+  }
+}
