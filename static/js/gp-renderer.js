@@ -4,6 +4,8 @@
  *     svg,                        // server-sanitized SVG string (never the raw authored SVG)
  *     submit(input, raw, tryNo),  // -> Promise<result>; result shapes match gp.grading.evaluate_try
  *     onComplete(),               // all logical answers resolved and acknowledged
+ *     acknowledge(pendingInputId),// optional async hook run before Next takes effect (persistence)
+ *     nextAtEnd,                  // show Next after a question's final correct answer instead of finishing
  *     onStateChange(state),       // after every transition (for persistence)
  *     state,                      // optional state to restore
  *   });
@@ -188,6 +190,7 @@
     const state = {
       inputs: {},           // id -> {status: open|retry|resolved, outcome, tries, value, wrong}
       pending: null,        // id awaiting Next after disclosure
+      question_done: false, // nextAtEnd: every answer resolved, waiting for Next
       feedback: null,       // {kind, input, message, answer, solution}
     };
     inputs.forEach(input => { state.inputs[input.id] = { status: 'open', outcome: null, tries: 0, value: null, wrong: null }; });
@@ -275,7 +278,7 @@
         }
         updateMark(input);
       });
-      actions.hidden = !state.pending;
+      actions.hidden = !state.pending && !state.question_done;
     }
 
     function updateMark(input) {
@@ -311,7 +314,10 @@
 
     function focusInput(id) {
       const widget = widgets[id];
-      const field = widget && widget.fields.find(f => !f.disabled);
+      // Choice options and regions are never focused automatically: a focus ring on an
+      // option the student has not chosen looks like a pre-selected answer.
+      if (!widget || widget.choice) return;
+      const field = widget.fields.find(f => !f.disabled);
       if (field) {
         field.focus();
         if (field.select) field.select();
@@ -328,7 +334,9 @@
     }
 
     function checkComplete() {
-      if (!state.pending && unresolved().length === 0 && typeof opts.onComplete === 'function') opts.onComplete();
+      if (!state.pending && !state.question_done && unresolved().length === 0 && typeof opts.onComplete === 'function') {
+        opts.onComplete();
+      }
     }
 
     async function submit(id, raw, destination) {
@@ -361,9 +369,16 @@
         s.outcome = result.outcome;
         s.value = raw;
         showFeedback({ kind: 'correct', input: id });
-        refresh();
-        const target = destination && root.contains(destination) && !destination.disabled ? destination : null;
-        if (target) target.focus(); else focusNext();
+        if (opts.nextAtEnd && unresolved().length === 0) {
+          // Last answer of the question: wait for Next instead of moving on immediately.
+          state.question_done = true;
+          refresh();
+          nextButton.focus();
+        } else {
+          refresh();
+          const target = destination && root.contains(destination) && !destination.disabled ? destination : null;
+          if (target) target.focus(); else focusNext();
+        }
       } else if (result.status === 'retry') {
         s.status = 'retry';
         if (inputDef(id).type === 'choice') s.wrong = raw;
@@ -385,7 +400,7 @@
     }
 
     async function acknowledge() {
-      if (!state.pending || busy.__next) return;
+      if ((!state.pending && !state.question_done) || busy.__next) return;
       if (typeof opts.acknowledge === 'function') {
         busy.__next = true;
         nextButton.disabled = true;
@@ -399,9 +414,11 @@
           nextButton.disabled = false;
         }
       }
-      const id = state.pending;
-      state.pending = null;
-      state.inputs[id].status = 'resolved';
+      if (state.pending) {
+        state.inputs[state.pending].status = 'resolved';
+        state.pending = null;
+      }
+      state.question_done = false;
       showFeedback(null);
       refresh();
       emit();
@@ -447,6 +464,7 @@
         }
       });
       state.pending = saved.pending || null;
+      state.question_done = Boolean(saved.question_done);
       showFeedback(saved.feedback || null);
     }
 
@@ -455,8 +473,8 @@
 
     return {
       state: () => JSON.parse(JSON.stringify(state)),
-      focus: focusNext,
-      complete: () => !state.pending && unresolved().length === 0,
+      focus: () => { if (state.pending || state.question_done) nextButton.focus(); else focusNext(); },
+      complete: () => !state.pending && !state.question_done && unresolved().length === 0,
     };
   }
 

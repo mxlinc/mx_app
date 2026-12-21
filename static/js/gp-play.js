@@ -78,11 +78,9 @@
     if (!payload) return;
     if (payload.completed) { finish(); return; }
     if (payload.next) {
-      setTimeout(() => {
-        page = payload.next;
-        rev = page.rev;
-        show();
-      }, 700);
+      page = payload.next;
+      rev = page.rev;
+      show();
     }
   }
 
@@ -90,6 +88,7 @@
     counter.textContent = `Question ${page.index + 1} of ${page.total}`;
     const view = GPRenderer.renderQuestion(main, page.question, {
       svg: page.svg, state: page.state, submit: submit, acknowledge: acknowledge, onComplete: onQuestionComplete,
+      nextAtEnd: true,
     });
     window.scrollTo(0, 0);
     view.focus();

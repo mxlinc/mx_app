@@ -9,18 +9,19 @@
   --gp-reveal: #8a5a00;
   color: var(--gp-ink);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-size: 1.125rem;
-  line-height: 1.6;
+  font-size: 1.3rem;
+  line-height: 1.65;
 }
-.gp-instruction { font-weight: 600; margin: 0 0 1rem; }
+/* Authored line breaks (\n) are kept, so multi-line text shows one line per line. */
+.gp-instruction { font-weight: 600; margin: 0 0 1.1rem; white-space: pre-line; }
 .gp-visual {
   position: relative;
   width: 100%;
-  margin: 0 0 1.25rem;
+  margin: 0 auto 1.25rem;
 }
 .gp-visual > .gp-svg, .gp-visual > .gp-svg > svg { display: block; width: 100%; height: 100%; }
 .gp-visual > .gp-svg { position: absolute; inset: 0; }
-.gp-line { margin: 0.6rem 0; }
+.gp-line { margin: 0.9rem 0; white-space: pre-line; }
 
 .gp-widget { display: inline-flex; align-items: center; gap: 0.3rem; vertical-align: middle; }
 .gp-overlay { position: absolute; display: flex; align-items: center; justify-content: center; }
@@ -55,7 +56,6 @@
   position: absolute; background: transparent; border: 2px dashed transparent; border-radius: 8px;
   cursor: pointer; padding: 0;
 }
-.gp-region:hover:not(:disabled) { border-color: var(--gp-focus); background: rgba(31, 95, 191, 0.08); }
 .gp-region:disabled { cursor: not-allowed; }
 
 /* States: text/icon accompany colour */
@@ -76,7 +76,7 @@
 
 .gp-feedback {
   margin-top: 1.25rem; padding: 0.85rem 1rem; border-left: 4px solid var(--gp-line);
-  background: #f7f9fb; border-radius: 0 6px 6px 0; min-height: 1.5em;
+  background: #f7f9fb; border-radius: 0 6px 6px 0; min-height: 1.5em; white-space: pre-line;
 }
 .gp-feedback:empty { display: none; }
 .gp-feedback[data-kind="hint"] { border-color: var(--gp-wrong); }
@@ -107,7 +107,11 @@
 .gp-back:focus-visible { outline: 3px solid #1f5fbf; outline-offset: 2px; }
 .gp-play-title { flex: 1; font-size: 1.05rem; font-weight: 600; margin: 0; }
 .gp-play-counter { color: #5b6b7b; white-space: nowrap; }
-.gp-play-main { max-width: 820px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+/* Centre the question in the space below the header; tall questions simply grow. */
+.gp-play-main {
+  max-width: 860px; margin: 0 auto; padding: 2rem 1.25rem 3rem; box-sizing: border-box;
+  min-height: calc(100vh - 4rem); display: flex; flex-direction: column; justify-content: center;
+}
 .gp-thanks {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 1.5rem; font-weight: 600;
   color: #2e7d32; text-align: center; padding: 4rem 1rem;

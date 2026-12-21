@@ -9,6 +9,7 @@ attempt.state = {
   "inputs": {input_id: {"status": "open"|"retry"|"revealed"|"resolved", "outcome",
                         "tries", "value", "wrong", "last"}},
   "pending": input_id | None,       # revealed answer awaiting Next
+  "question_done": bool,            # every answer resolved; waiting for Next to move on
   "feedback": {...} | None,         # feedback panel to restore on refresh
 }
 """
@@ -74,6 +75,7 @@ def client_state(state):
         'inputs': {k: {key: v[key] for key in ('status', 'outcome', 'tries', 'value', 'wrong')}
                    for k, v in state['inputs'].items()},
         'pending': state['pending'],
+        'question_done': bool(state.get('question_done')),
         'feedback': state['feedback'],
     }
 
@@ -113,7 +115,7 @@ def launch(user, code):
             exercise_id=exercise.id, version_id=version.id, user_id=user.id, work_item_id=work.id,
             status='in_progress', started_at=_now(), last_activity_at=_now(),
             state={'rev': 0, 'question_index': 0, 'inputs': _fresh_inputs(version.document['questions'][0]),
-                   'pending': None, 'feedback': None},
+                   'pending': None, 'question_done': False, 'feedback': None},
         )
         db.session.add(attempt)
     work.views = (work.views or 0) + 1
@@ -177,12 +179,14 @@ def _replay(attempt, response, version):
             'solution': input_def['solution']}
 
 
-def _advance_if_done(attempt, work, questions):
-    """Move to the next question, or complete the attempt, once every answer is resolved."""
+def _all_resolved(state, question):
+    return not state['pending'] and all(state['inputs'][i['id']]['status'] == 'resolved' for i in question['inputs'])
+
+
+def _advance(attempt, work, questions):
+    """Move to the next question, or complete the attempt after the last one."""
     state = attempt.state
-    question = questions[state['question_index']]
-    if state['pending'] or any(state['inputs'][i['id']]['status'] != 'resolved' for i in question['inputs']):
-        return {'question_complete': False, 'completed': False}
+    state['question_done'] = False
     if state['question_index'] + 1 >= len(questions):
         attempt.status = 'completed'
         attempt.completed_at = _now()
@@ -193,6 +197,9 @@ def _advance_if_done(attempt, work, questions):
     state['inputs'] = _fresh_inputs(questions[state['question_index']])
     state['feedback'] = None
     return {'question_complete': True, 'completed': False}
+
+
+NOT_ADVANCED = {'question_complete': False, 'completed': False}
 
 
 def _response_payload(exercise, attempt, flags, result=None):
@@ -270,36 +277,42 @@ def submit(user, code, data):
 
     state['inputs'] = {**state['inputs'], input_id: entry}
     state['rev'] += 1
-    attempt.state = state
-    flags = _advance_if_done(attempt, work, questions)
-    attempt.state = dict(attempt.state)  # reassign so the JSON column is saved
+    if _all_resolved(state, question):
+        # The last answer was correct: wait for Next before moving on.
+        state['question_done'] = True
+        result['question_done'] = True
+    attempt.state = state  # a new dict, so the JSON column is saved
     attempt.last_activity_at = _now()
     db.session.add(response)
     db.session.commit()
-    return _response_payload(exercise, attempt, flags, result)
+    return _response_payload(exercise, attempt, NOT_ADVANCED, result)
 
 
 def acknowledge(user, code, data):
-    """Next after a revealed answer."""
+    """Next: after a revealed answer, or at the end of a question."""
     exercise, attempt, work = _locked_attempt(user, code)
     version = db.session.get(GPVersion, attempt.version_id)
+    questions = version.document['questions']
     state = dict(attempt.state)
     if data.get('rev') != state['rev']:
-        if data.get('rev') == state['rev'] - 1 and not state['pending']:
+        if data.get('rev') == state['rev'] - 1 and not state['pending'] and not state.get('question_done'):
             # The acknowledgement was saved but its response was lost; report the current state.
             return {'ok': True, 'replayed': True, 'reload': True, 'rev': state['rev'],
                     'question_complete': False, 'completed': False}
         raise GPError(409, 'This practice changed in another window.', reload=True)
-    if not state['pending']:
+    if state['pending']:
+        pending = state['pending']
+        state['inputs'] = {**state['inputs'], pending: {**state['inputs'][pending], 'status': 'resolved'}}
+        state['pending'] = None
+        state['feedback'] = None
+    elif not state.get('question_done'):
         raise GPError(409, 'There is nothing to acknowledge.', reload=True)
-    pending = state['pending']
-    state['inputs'] = {**state['inputs'], pending: {**state['inputs'][pending], 'status': 'resolved'}}
-    state['pending'] = None
-    state['feedback'] = None
     state['rev'] += 1
     attempt.state = state
-    flags = _advance_if_done(attempt, work, version.document['questions'])
-    attempt.state = dict(attempt.state)
+    # Next after the question's final answer (revealed or correct) moves on in one click.
+    flags = (_advance(attempt, work, questions)
+             if _all_resolved(state, questions[state['question_index']]) else NOT_ADVANCED)
+    attempt.state = dict(attempt.state)  # reassign so the JSON column is saved
     attempt.last_activity_at = _now()
     db.session.commit()
     return _response_payload(exercise, attempt, flags)

@@ -68,6 +68,8 @@ Key rules that are easy to get wrong:
 - Set each question's `objective` to the full text of the objective it targets, exactly as
   listed in the top-level `objectives`.
 - LaTeX may use any command KaTeX supports (for example `\frac`, `\times`, `\square`).
+- Multi-line text: put each line in its own `content` entry, or use `\n` inside `instruction`,
+  hints and solutions. Students see one line per line, so never cram several steps into one line.
 
 ## SVG craft
 

@@ -105,6 +105,9 @@ produces a warning.
   Allowed in `instruction`, `content`, input
   `label`, option `label`, hint `message`, `default_hint` and `solution`. In JSON, escape
   backslashes: `"$\\frac{5}{4}$"`.
+- Line breaks: each `content` entry is shown on its own line, and a `\n` inside `instruction`,
+  a `content` line, a hint, `default_hint` or `solution` starts a new line. Write multi-line
+  text with `\n` (or separate `content` entries) rather than one long paragraph.
 - `{{input_id}}` placeholders appear only in `content` lines, outside math delimiters.
 - SVG text is plain text and never contains LaTeX.
 

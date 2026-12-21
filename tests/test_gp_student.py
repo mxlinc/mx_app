@@ -84,11 +84,14 @@ class GPStudentTests(unittest.TestCase):
         return response
 
     def answer_question(self, question_id):
+        """Answer every input correctly, then press Next (shown once the question is done)."""
         last = None
         for input_id, raw in CORRECT[question_id]:
             last = self.submit(question_id, input_id, raw)
             self.assertEqual(last.json['result']['status'], 'correct', (question_id, input_id))
-        return last
+        self.assertTrue(last.json['result']['question_done'])
+        self.assertFalse(last.json['question_complete'])  # waits for Next
+        return self.next()
 
     def attempt(self):
         return GPAttempt.query.filter_by(user_id=self.student.id).one()
@@ -131,6 +134,18 @@ class GPStudentTests(unittest.TestCase):
         self.assertTrue(replay.json['replayed'])
         self.assertEqual(GPResponse.query.count(), 2)
         self.assertEqual(self.submit('Q01', 'rectangle', '60', rev=0).status_code, 409)
+
+    def test_next_is_required_after_the_last_correct_answer(self):
+        self.launch()
+        for input_id, raw in CORRECT['Q01']:
+            self.submit('Q01', input_id, raw)
+        state = self.attempt().state
+        self.assertEqual((state['question_index'], state['question_done']), (0, True))
+        self.assertIn('"question_done": true', self.launch().get_data(as_text=True))  # restored on refresh
+        self.assertEqual(self.submit('Q01', 'total', '96').status_code, 409)
+        advanced = self.next().json
+        self.assertTrue(advanced['question_complete'])
+        self.assertEqual(advanced['next']['index'], 1)
 
     def test_strict_order_and_disclosure_require_next(self):
         self.launch()
