@@ -119,3 +119,22 @@
 .gp-frac-partial { margin: 0 0.15em; }
 .gp-frac-partial .gp-widget { justify-content: center; }
 .gp-frac-given { min-height: 1.8em; display: flex; align-items: center; justify-content: center; font-weight: 500; }
+
+/* Numbered feedback: a badge on each wrong box matches its hint in the panel below. */
+.gp-widget, .gp-option { position: relative; }
+.gp-badge {
+  position: absolute; top: -0.65em; left: -0.65em; z-index: 2;
+  min-width: 1.35em; height: 1.35em; padding: 0 0.2em; box-sizing: border-box;
+  border-radius: 999px; background: var(--gp-wrong); color: #fff;
+  font: 700 0.75rem/1.35em system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center;
+}
+.gp-badge[data-kind="solution"] { background: var(--gp-reveal); }
+.gp-badge[data-kind="guidance"] { background: var(--gp-focus); }
+.gp-badge-list { position: static; display: inline-block; margin-right: 0.45rem; vertical-align: 0.1em; }
+.gp-feedback-item + .gp-feedback-item { margin-top: 0.5rem; }
+.gp-feedback-item[data-kind="solution"] .gp-badge-list { background: var(--gp-reveal); }
+.gp-feedback-item[data-kind="guidance"] .gp-badge-list { background: var(--gp-focus); }
+/* A selected choice shows its boundary; nothing is outlined before a click. */
+.gp-option[data-state="selected"], .gp-region[data-state="selected"] { border-color: var(--gp-focus); border-style: solid; }
+.gp-option[data-state="selected"] { background: rgba(31, 95, 191, 0.08); }
+.gp-actions[hidden] { display: none; }

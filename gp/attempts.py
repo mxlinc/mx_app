@@ -1,16 +1,15 @@
-"""Student GP attempts: launch, submit, acknowledge, advance and complete.
+"""Student GP attempts: launch, check a question's answers, acknowledge, advance and complete.
 
-The server owns the attempt state. Every graded try and its state change are saved in one
-transaction; the client mirrors the state using the result shapes from gp.grading.evaluate_try.
+The student fills every box of a question and presses Next; the server grades all unresolved
+answers together. Every graded try and its state change are saved in one transaction.
 
 attempt.state = {
   "rev": int,                       # bumped on every change; stale clients get 409
   "question_index": int,
-  "inputs": {input_id: {"status": "open"|"retry"|"revealed"|"resolved", "outcome",
+  "inputs": {input_id: {"status": "open"|"retry"|"resolved", "outcome",
                         "tries", "value", "wrong", "last"}},
-  "pending": input_id | None,       # revealed answer awaiting Next
   "question_done": bool,            # every answer resolved; waiting for Next to move on
-  "feedback": {...} | None,         # feedback panel to restore on refresh
+  "feedback": {"items": [...]} | None,  # feedback panel to restore on refresh
 }
 """
 
@@ -74,7 +73,6 @@ def client_state(state):
     return {
         'inputs': {k: {key: v[key] for key in ('status', 'outcome', 'tries', 'value', 'wrong')}
                    for k, v in state['inputs'].items()},
-        'pending': state['pending'],
         'question_done': bool(state.get('question_done')),
         'feedback': state['feedback'],
     }
@@ -115,9 +113,18 @@ def launch(user, code):
             exercise_id=exercise.id, version_id=version.id, user_id=user.id, work_item_id=work.id,
             status='in_progress', started_at=_now(), last_activity_at=_now(),
             state={'rev': 0, 'question_index': 0, 'inputs': _fresh_inputs(version.document['questions'][0]),
-                   'pending': None, 'question_done': False, 'feedback': None},
+                   'question_done': False, 'feedback': None},
         )
         db.session.add(attempt)
+    elif attempt.state.get('pending'):
+        # Attempts saved before answers were checked together: settle a revealed answer awaiting Next.
+        state = dict(attempt.state)
+        version = db.session.get(GPVersion, attempt.version_id)
+        pending = state.pop('pending')
+        state['inputs'] = {**state['inputs'], pending: {**state['inputs'][pending], 'status': 'resolved'}}
+        state['question_done'] = _all_resolved(state, version.document['questions'][state['question_index']])
+        state['feedback'] = None
+        attempt.state = state
     work.views = (work.views or 0) + 1
     db.session.commit()
     return exercise, attempt
@@ -156,31 +163,9 @@ def _locked_attempt(user, code):
     return exercise, attempt, work
 
 
-def _editable_ids(question, state):
-    if state['pending']:
-        return []
-    inputs = state['inputs']
-    retrying = [i['id'] for i in question['inputs'] if inputs[i['id']]['status'] == 'retry']
-    if retrying:
-        return retrying
-    open_ids = [i['id'] for i in question['inputs'] if inputs[i['id']]['status'] != 'resolved']
-    return open_ids[:1] if question.get('input_sequence') == 'strict' else open_ids
-
-
-def _replay(attempt, response, version):
-    """Rebuild the result of an already-saved submission (network retry)."""
-    question = next(q for q in version.document['questions'] if q['id'] == response.question_id)
-    input_def = next(i for i in question['inputs'] if i['id'] == response.input_id)
-    if response.is_correct:
-        return {'status': 'correct', 'outcome': response.outcome}
-    if response.try_number == 1:
-        return {'status': 'retry', 'hint': {'code': response.mistake_code, 'message': response.feedback_shown}}
-    return {'status': 'revealed', 'outcome': 'incorrect', 'answer': response.revealed_answer,
-            'solution': input_def['solution']}
-
-
 def _all_resolved(state, question):
-    return not state['pending'] and all(state['inputs'][i['id']]['status'] == 'resolved' for i in question['inputs'])
+    return not state.get('pending') and all(state['inputs'][i['id']]['status'] == 'resolved'
+                                            for i in question['inputs'])
 
 
 def _advance(attempt, work, questions):
@@ -211,114 +196,122 @@ def _response_payload(exercise, attempt, flags, result=None):
     return payload
 
 
-def submit(user, code, data):
+def _invalid(state, items):
+    return {'ok': True, 'rev': state['rev'], **NOT_ADVANCED, 'result': {'status': 'invalid', 'items': items}}
+
+
+def check(user, code, data):
+    """Grade every unresolved answer of the current question at once (the student pressed Next).
+
+    Each answer keeps its own single retry: correct answers lock, a first wrong answer gets its
+    hint, and a second wrong answer is revealed with its solution. If any answer is empty or
+    malformed nothing is graded and no try is used.
+    """
     exercise, attempt, work = _locked_attempt(user, code)
     version = db.session.get(GPVersion, attempt.version_id)
     questions = version.document['questions']
-    submission_id = str(data.get('submission_id') or '')[:36]
-    if not submission_id:
+    batch_id = str(data.get('submission_id') or '').replace('-', '')[:32]
+    if not batch_id:
         raise GPError(400, 'submission_id is required.')
-
-    previous = GPResponse.query.filter_by(attempt_id=attempt.id, submission_id=submission_id).first()
-    if previous:
-        return {'ok': True, 'replayed': True, 'reload': True, 'rev': attempt.state['rev'],
-                'question_complete': False, 'completed': False, 'result': _replay(attempt, previous, version)}
+    if GPResponse.query.filter_by(attempt_id=attempt.id, submission_id=f'{batch_id}:0').first():
+        # Already saved; the response was lost. Reload to show the saved result.
+        return {'ok': True, 'replayed': True, 'reload': True, 'rev': attempt.state['rev'], **NOT_ADVANCED}
 
     state = dict(attempt.state)
     if data.get('rev') != state['rev']:
         raise GPError(409, 'This practice changed in another window.', reload=True)
     question = questions[state['question_index']]
-    input_id = data.get('input_id')
-    if data.get('question_id') != question['id'] or input_id not in _editable_ids(question, state):
-        raise GPError(409, 'That answer cannot be changed now.', reload=True)
-    input_def = next(i for i in question['inputs'] if i['id'] == input_id)
-    entry = dict(state['inputs'][input_id])
-    raw = data.get('raw')
+    if data.get('question_id') != question['id'] or state.get('question_done') or state.get('pending'):
+        raise GPError(409, 'These answers cannot be changed now.', reload=True)
+    answers = data.get('answers')
+    if not isinstance(answers, dict):
+        raise GPError(400, 'answers must be an object of input id to value.')
 
-    if entry['tries'] == 1:
+    open_inputs = [i for i in question['inputs'] if state['inputs'][i['id']]['status'] != 'resolved']
+    if question.get('input_sequence') == 'strict':
+        open_inputs = open_inputs[:1]  # check as you go: only the current box
+    invalid = []
+    for input_def in open_inputs:
+        entry = state['inputs'][input_def['id']]
         try:
-            if parse_submission(input_def, raw).written == entry['last']:
-                return {'ok': True, 'rev': state['rev'], 'question_complete': False, 'completed': False,
-                        'result': {'status': 'invalid', 'guidance': 'Change your answer to try again.',
-                                   'incomplete': False}}
-        except InvalidSubmission:
-            pass
+            written = parse_submission(input_def, answers.get(input_def['id'])).written
+        except InvalidSubmission as exc:
+            invalid.append({'input': input_def['id'], 'guidance': exc.guidance})
+            continue
+        if entry['status'] == 'retry' and written == entry['last']:
+            invalid.append({'input': input_def['id'], 'guidance': 'Change this answer to try again.'})
+    if invalid:
+        return _invalid(state, invalid)
 
-    try_number = entry['tries'] + 1
-    result = evaluate_try(input_def, raw, try_number)
-    if result['status'] == 'invalid':
-        return {'ok': True, 'rev': state['rev'], 'question_complete': False, 'completed': False, 'result': result}
+    inputs = dict(state['inputs'])
+    results, feedback, responses = {}, [], []
+    for n, input_def in enumerate(open_inputs):
+        input_id = input_def['id']
+        entry = dict(inputs[input_id])
+        raw = answers[input_id]
+        try_number = entry['tries'] + 1
+        result = evaluate_try(input_def, raw, try_number)
+        graded = result.pop('grade')
+        response = GPResponse(
+            attempt_id=attempt.id, submission_id=f'{batch_id}:{n}', question_id=question['id'],
+            input_id=input_id, try_number=try_number, submitted=raw,
+            normalized=graded.value.normalized[:100], is_correct=graded.correct, created_at=_now(),
+        )
+        entry['tries'] = try_number
+        if result['status'] == 'correct':
+            response.outcome = result['outcome']
+            entry.update(status='resolved', outcome=result['outcome'], value=raw)
+        elif result['status'] == 'retry':
+            response.mistake_code = result['hint']['code']
+            response.feedback_shown = result['hint']['message']
+            entry.update(status='retry', value=raw, last=graded.value.written,
+                         wrong=raw if input_def['type'] == 'choice' else None)
+            feedback.append({'kind': 'hint', 'input': input_id, 'message': result['hint']['message']})
+        else:
+            response.outcome = 'incorrect'
+            response.revealed_answer = result['answer']
+            response.feedback_shown = input_def['solution']
+            entry.update(status='resolved', outcome='incorrect', value=answer_as_value(input_def, result['answer']))
+            feedback.append({'kind': 'solution', 'input': input_id, 'answer': result['answer'],
+                             'solution': result['solution']})
+        inputs[input_id] = entry
+        results[input_id] = result
+        responses.append(response)
 
-    graded = result.pop('grade')
-    response = GPResponse(
-        attempt_id=attempt.id, submission_id=submission_id, question_id=question['id'], input_id=input_id,
-        try_number=try_number, submitted=raw, normalized=graded.value.normalized[:100],
-        is_correct=graded.correct, created_at=_now(),
-    )
-    entry['tries'] = try_number
-    if result['status'] == 'correct':
-        response.outcome = result['outcome']
-        entry.update(status='resolved', outcome=result['outcome'], value=raw)
-        state['feedback'] = {'kind': 'correct', 'input': input_id}
-    elif result['status'] == 'retry':
-        response.mistake_code = result['hint']['code']
-        response.feedback_shown = result['hint']['message']
-        entry.update(status='retry', value=raw, last=graded.value.written,
-                     wrong=raw if input_def['type'] == 'choice' else None)
-        state['feedback'] = {'kind': 'hint', 'input': input_id, 'message': result['hint']['message']}
-    else:
-        response.outcome = 'incorrect'
-        response.revealed_answer = result['answer']
-        response.feedback_shown = input_def['solution']
-        entry.update(status='revealed', outcome='incorrect', value=answer_as_value(input_def, result['answer']))
-        state['pending'] = input_id
-        state['feedback'] = {'kind': 'solution', 'input': input_id, 'answer': result['answer'],
-                             'solution': result['solution']}
-
-    state['inputs'] = {**state['inputs'], input_id: entry}
+    state['inputs'] = inputs
     state['rev'] += 1
-    if _all_resolved(state, question):
-        # The last answer was correct: wait for Next before moving on.
-        state['question_done'] = True
-        result['question_done'] = True
+    state['question_done'] = _all_resolved(state, question)
+    state['feedback'] = {'items': feedback or [{'kind': 'correct'}]}
     attempt.state = state  # a new dict, so the JSON column is saved
     attempt.last_activity_at = _now()
-    db.session.add(response)
+    db.session.add_all(responses)
     db.session.commit()
-    return _response_payload(exercise, attempt, NOT_ADVANCED, result)
+    return _response_payload(exercise, attempt, NOT_ADVANCED, {
+        'status': 'graded', 'results': results, 'question_done': state['question_done'],
+        'feedback': state['feedback'],
+    })
 
 
 def acknowledge(user, code, data):
-    """Next: after a revealed answer, or at the end of a question."""
+    """Next after a question is fully resolved: move to the next question or complete the GP."""
     exercise, attempt, work = _locked_attempt(user, code)
     version = db.session.get(GPVersion, attempt.version_id)
     questions = version.document['questions']
     state = dict(attempt.state)
     if data.get('rev') != state['rev']:
-        if data.get('rev') == state['rev'] - 1 and not state['pending'] and not state.get('question_done'):
-            # The acknowledgement was saved but its response was lost; report the current state.
-            return {'ok': True, 'replayed': True, 'reload': True, 'rev': state['rev'],
-                    'question_complete': False, 'completed': False}
         raise GPError(409, 'This practice changed in another window.', reload=True)
-    if state['pending']:
-        pending = state['pending']
-        state['inputs'] = {**state['inputs'], pending: {**state['inputs'][pending], 'status': 'resolved'}}
-        state['pending'] = None
-        state['feedback'] = None
-    elif not state.get('question_done'):
-        raise GPError(409, 'There is nothing to acknowledge.', reload=True)
+    if not state.get('question_done'):
+        raise GPError(409, 'Answer every box first.', reload=True)
     state['rev'] += 1
     attempt.state = state
-    # Next after the question's final answer (revealed or correct) moves on in one click.
-    flags = (_advance(attempt, work, questions)
-             if _all_resolved(state, questions[state['question_index']]) else NOT_ADVANCED)
+    flags = _advance(attempt, work, questions)
     attempt.state = dict(attempt.state)  # reassign so the JSON column is saved
     attempt.last_activity_at = _now()
     db.session.commit()
     return _response_payload(exercise, attempt, flags)
 
 
-# ── Reporting ────────────────────────────────────────────────────────────
+# ── Admin reset and reporting ────────────────────────────────────────────
 
 def reset_for_student(student, exercise):
     """Give a student a fresh opportunity: close the current attempt and reassign the GP.

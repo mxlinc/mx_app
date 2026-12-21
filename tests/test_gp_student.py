@@ -15,6 +15,7 @@ from models import AUnit, GPAttempt, GPExercise, GPResponse, MyWorkList, UserTab
 from qb import qb_bp, question_bp
 
 EXAMPLE = json.loads((Path(__file__).resolve().parents[1] / 'Client' / 'GP_EXAMPLE.json').read_text(encoding='utf-8'))
+STRICT = {'Q02'}
 CORRECT = {
     'Q01': [('triangle', '36'), ('rectangle', '60'), ('total', '96')],
     'Q02': [('q_tens', '1'), ('product1', '12'), ('bring_down', '36'), ('q_ones', '3'), ('product2', '36'), ('remainder', '0')],
@@ -68,9 +69,9 @@ class GPStudentTests(unittest.TestCase):
     def launch(self):
         return self.client.get('/gp/execute?gp=GP-0001')
 
-    def submit(self, question_id, input_id, raw, submission_id=None, rev=None):
-        response = self.client.post('/gp/api/play/submit', json={
-            'gp': 'GP-0001', 'question_id': question_id, 'input_id': input_id, 'raw': raw,
+    def check(self, question_id, answers, submission_id=None, rev=None):
+        response = self.client.post('/gp/api/play/check', json={
+            'gp': 'GP-0001', 'question_id': question_id, 'answers': answers,
             'submission_id': submission_id or str(uuid.uuid4()), 'rev': self.rev if rev is None else rev,
         })
         if response.status_code == 200:
@@ -78,17 +79,20 @@ class GPStudentTests(unittest.TestCase):
         return response
 
     def next(self):
-        response = self.client.post('/gp/api/play/next', json={'gp': 'GP-0001', 'rev': self.rev, 'submission_id': 'n'})
+        response = self.client.post('/gp/api/play/next', json={'gp': 'GP-0001', 'rev': self.rev})
         if response.status_code == 200:
             self.rev = response.json['rev']
         return response
 
     def answer_question(self, question_id):
-        """Answer every input correctly, then press Next (shown once the question is done)."""
+        """Answer every input correctly (all at once, or box by box for strict), then press Next."""
+        pairs = CORRECT[question_id]
+        batches = [[pair] for pair in pairs] if question_id in STRICT else [pairs]
         last = None
-        for input_id, raw in CORRECT[question_id]:
-            last = self.submit(question_id, input_id, raw)
-            self.assertEqual(last.json['result']['status'], 'correct', (question_id, input_id))
+        for batch in batches:
+            last = self.check(question_id, dict(batch))
+            statuses = {k: v['status'] for k, v in last.json['result']['results'].items()}
+            self.assertEqual(statuses, {input_id: 'correct' for input_id, _ in batch}, question_id)
         self.assertTrue(last.json['result']['question_done'])
         self.assertFalse(last.json['question_complete'])  # waits for Next
         return self.next()
@@ -111,41 +115,55 @@ class GPStudentTests(unittest.TestCase):
     def test_unassigned_or_other_students_are_blocked(self):
         self.login(self.other)
         self.assertEqual(self.launch().status_code, 302)
-        self.assertEqual(self.submit('Q01', 'triangle', '36').status_code, 409)
+        self.assertEqual(self.check('Q01', dict(CORRECT['Q01'])).status_code, 409)
         self.login(self.student)
         self.work.status = 'future'
         db.session.commit()
         self.assertEqual(self.launch().status_code, 302)
         self.assertEqual(GPAttempt.query.count(), 0)
 
-    def test_retry_rules_dedup_and_stale_tabs(self):
+    def test_check_at_end_grades_all_answers_with_one_retry_each(self):
         self.launch()
-        retry = self.submit('Q01', 'triangle', '72')
-        self.assertEqual(retry.json['result'], {'status': 'retry', 'hint': {'code': 'HALF', 'message': 'A triangle covers half the matching rectangle.'}})
-        self.assertEqual(self.submit('Q01', 'rectangle', '60').status_code, 409)  # blocked during retry
-        unchanged = self.submit('Q01', 'triangle', '72')
-        self.assertEqual(unchanged.json['result']['status'], 'invalid')
-        self.assertEqual(self.submit('Q01', 'triangle', 'abc').json['result']['status'], 'invalid')
+        incomplete = self.check('Q01', {'triangle': '36', 'rectangle': '', 'total': '96'})
+        self.assertEqual(incomplete.json['result']['status'], 'invalid')
+        self.assertEqual(GPResponse.query.count(), 0)  # nothing graded, no try used
+
+        first = self.check('Q01', {'triangle': '72', 'rectangle': '60', 'total': '1'}).json['result']
+        statuses = {k: v['status'] for k, v in first['results'].items()}
+        self.assertEqual(statuses, {'triangle': 'retry', 'rectangle': 'correct', 'total': 'retry'})
+        self.assertEqual(first['results']['triangle']['hint']['code'], 'HALF')
+        self.assertFalse(first['question_done'])
+
+        unchanged = self.check('Q01', {'triangle': '72', 'total': '2'}).json['result']
+        self.assertEqual(unchanged, {'status': 'invalid', 'items': [{'input': 'triangle', 'guidance': 'Change this answer to try again.'}]})
 
         submission = str(uuid.uuid4())
-        assisted = self.submit('Q01', 'triangle', '36', submission_id=submission)
-        self.assertEqual(assisted.json['result']['outcome'], 'assisted')
-        replay = self.submit('Q01', 'triangle', '36', submission_id=submission, rev=0)
+        second = self.check('Q01', {'triangle': '36', 'total': '2'}, submission_id=submission).json['result']
+        self.assertEqual(second['results']['triangle']['outcome'], 'assisted')
+        self.assertEqual((second['results']['total']['status'], second['results']['total']['answer']), ('revealed', 96))
+        self.assertTrue(second['question_done'])
+        replay = self.check('Q01', {'triangle': '36', 'total': '2'}, submission_id=submission, rev=0)
         self.assertTrue(replay.json['replayed'])
-        self.assertEqual(GPResponse.query.count(), 2)
-        self.assertEqual(self.submit('Q01', 'rectangle', '60', rev=0).status_code, 409)
+        self.assertEqual(GPResponse.query.count(), 5)
+        self.assertEqual(self.check('Q01', {'total': '96'}, rev=0).status_code, 409)  # stale tab
 
-    def test_next_is_required_after_the_last_correct_answer(self):
-        self.launch()
-        for input_id, raw in CORRECT['Q01']:
-            self.submit('Q01', input_id, raw)
-        state = self.attempt().state
-        self.assertEqual((state['question_index'], state['question_done']), (0, True))
         self.assertIn('"question_done": true', self.launch().get_data(as_text=True))  # restored on refresh
-        self.assertEqual(self.submit('Q01', 'total', '96').status_code, 409)
-        advanced = self.next().json
-        self.assertTrue(advanced['question_complete'])
-        self.assertEqual(advanced['next']['index'], 1)
+        self.assertEqual(self.next().json['next']['index'], 1)
+        self.assertEqual(outcome_counts(self.attempt().id), {'independent': 1, 'assisted': 1, 'incorrect': 1})
+        self.assertIn('In Progress [2 of 4]', self.client.get('/student-new').get_data(as_text=True))
+
+    def test_strict_questions_check_as_you_go(self):
+        self.launch()
+        self.answer_question('Q01')
+        self.assertEqual(self.attempt().state['question_index'], 1)
+        # Only the current box is graded; later boxes are ignored until their turn.
+        first = self.check('Q02', {'q_tens': '5', 'product1': '12'}).json['result']
+        self.assertEqual(list(first['results']), ['q_tens'])
+        revealed = self.check('Q02', {'q_tens': '6'}).json['result']['results']['q_tens']
+        self.assertEqual((revealed['status'], revealed['answer']), ('revealed', 1))
+        self.assertEqual(self.check('Q02', {'product1': '12'}).json['result']['results']['product1']['status'], 'correct')
+        wrong = GPResponse.query.filter_by(input_id='q_tens').order_by(GPResponse.try_number).all()
+        self.assertEqual([(r.submitted, r.outcome, r.revealed_answer) for r in wrong], [('5', None, None), ('6', 'incorrect', 1)])
 
     def test_reset_keeps_history_and_starts_a_fresh_attempt_on_the_latest_version(self):
         self.launch()
@@ -172,27 +190,11 @@ class GPStudentTests(unittest.TestCase):
         self.assertEqual(GPResponse.query.filter_by(attempt_id=first.id).count(), 15)  # history kept
 
         self.rev = 0
-        self.submit('Q01', 'triangle', '36')
+        self.check('Q01', dict(CORRECT['Q01']))
         self.login(self.admin)
         self.client.post('/gp/api/admin/reset', json={'student_id': self.student.id, 'gp': 'GP-0001'})  # in progress
         history = self.client.get(f'/gp/admin/attempts?student={self.student.id}&gp=GP-0001').get_data(as_text=True)
         self.assertEqual(history.count('(closed)'), 2)
-
-    def test_strict_order_and_disclosure_require_next(self):
-        self.launch()
-        self.answer_question('Q01')
-        self.assertEqual(self.attempt().state['question_index'], 1)
-        self.assertEqual(self.submit('Q02', 'product1', '12').status_code, 409)  # strict: q_tens first
-        self.submit('Q02', 'q_tens', '5')
-        revealed = self.submit('Q02', 'q_tens', '6').json['result']
-        self.assertEqual((revealed['status'], revealed['answer']), ('revealed', 1))
-        self.assertEqual(self.submit('Q02', 'product1', '12').status_code, 409)  # waits for Next
-        self.launch()  # refresh restores the pending disclosure
-        self.assertEqual(self.attempt().state['pending'], 'q_tens')
-        self.assertEqual(self.next().status_code, 200)
-        self.assertEqual(self.submit('Q02', 'product1', '12').json['result']['status'], 'correct')
-        wrong = GPResponse.query.filter_by(input_id='q_tens').order_by(GPResponse.try_number).all()
-        self.assertEqual([(r.submitted, r.outcome, r.revealed_answer) for r in wrong], [('5', None, None), ('6', 'incorrect', 1)])
 
     def test_completion_publishing_and_reporting(self):
         self.launch()
@@ -223,18 +225,17 @@ class GPStudentTests(unittest.TestCase):
         self.assertEqual(row['score'], 'I 15 (100%) · A 0 (0%) · X 0 (0%) of 15')
         self.assertEqual(self.client.get(f'/gp/admin/attempts?student={self.student.id}&gp=GP-0001').status_code, 200)
 
-    def test_in_progress_badge_and_equal_shares(self):
+    def test_legacy_pending_disclosure_is_settled_on_launch(self):
         self.launch()
-        self.submit('Q01', 'triangle', '36')
-        self.submit('Q01', 'rectangle', '1')
-        self.submit('Q01', 'rectangle', '60')
-        self.submit('Q01', 'total', '1')
-        self.submit('Q01', 'total', '2')
-        self.next()
-        self.assertIn('In Progress [2 of 4]', self.client.get('/student-new').get_data(as_text=True))
-        counts = outcome_counts(self.attempt().id)
-        self.assertEqual(counts, {'independent': 1, 'assisted': 1, 'incorrect': 1})
-        self.assertEqual(score_label(counts), 'I 1 (33%) · A 1 (33%) · X 1 (33%) of 3')
+        attempt = self.attempt()
+        state = dict(attempt.state)
+        state['inputs'] = {k: {**v, 'status': 'resolved', 'outcome': 'independent'} for k, v in state['inputs'].items()}
+        state['inputs']['total'] = {**state['inputs']['total'], 'status': 'revealed', 'outcome': 'incorrect'}
+        state['pending'] = 'total'
+        attempt.state = state
+        db.session.commit()
+        self.launch()
+        self.assertEqual((self.attempt().state.get('pending'), self.attempt().state['question_done']), (None, True))
 
 
 if __name__ == '__main__':

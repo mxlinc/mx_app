@@ -55,7 +55,7 @@
       card.append(heading, body, done);
       host.appendChild(card);
       const preview = (validation.previews || {})[index] || {};
-      GPRenderer.renderQuestion(body, question, { svg: preview.svg, submit: submit, onComplete: () => { done.hidden = false; } });
+      GPRenderer.renderQuestion(body, question, { svg: preview.svg, check: GPRenderer.statelessCheck(submit), onComplete: () => { done.hidden = false; } });
     });
   })();
   </script>

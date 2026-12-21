@@ -71,6 +71,9 @@ Key rules that are easy to get wrong:
 - `fraction` inputs accept any equivalent fraction in the default mode. To require a specific
   denominator ("write it in twelfths"), print the denominator in the text or diagram and ask
   for the numerator in an `integer` input instead.
+- Choose how each question is checked: leave `input_sequence` unset (`free`, check at the end)
+  for independent answers, and set `"strict"` (check as you go) when each box builds on the
+  previous one, such as long division or multi-step calculations.
 - Set each question's `objective` to the full text of the objective it targets, exactly as
   listed in the top-level `objectives`.
 - LaTeX may use any command KaTeX supports (for example `\frac`, `\times`, `\square`).

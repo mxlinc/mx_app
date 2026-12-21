@@ -245,7 +245,7 @@
     card.preview.appendChild(done);
     try {
       GPRenderer.renderQuestion(host, question, {
-        svg: preview.svg, submit: previewSubmit, onComplete: () => { done.hidden = false; },
+        svg: preview.svg, check: GPRenderer.statelessCheck(previewSubmit), onComplete: () => { done.hidden = false; },
       });
     } catch (err) {
       card.preview.innerHTML = '';

@@ -51,15 +51,17 @@
     return request;
   }
 
-  async function submit(input, raw) {
-    const data = await post('/gp/api/play/submit', {
-      question_id: page.question.id, input_id: input.id, raw: raw, submission_id: uuid(),
+  async function check(entries) {
+    const answers = {};
+    entries.forEach(entry => { answers[entry.input.id] = entry.raw; });
+    const data = await post('/gp/api/play/check', {
+      question_id: page.question.id, answers: answers, submission_id: uuid(),
     });
     return data.result;
   }
 
   async function acknowledge() {
-    await post('/gp/api/play/next', { submission_id: uuid() });
+    await post('/gp/api/play/next', {});
   }
 
   function finish() {
@@ -87,8 +89,7 @@
   function show() {
     counter.textContent = `Question ${page.index + 1} of ${page.total}`;
     const view = GPRenderer.renderQuestion(main, page.question, {
-      svg: page.svg, state: page.state, submit: submit, acknowledge: acknowledge, onComplete: onQuestionComplete,
-      nextAtEnd: true,
+      svg: page.svg, state: page.state, check: check, acknowledge: acknowledge, onComplete: onQuestionComplete,
     });
     window.scrollTo(0, 0);
     view.focus();

@@ -45,8 +45,8 @@ Implement GP as a fourth unit item alongside videos, quizzes and interactions. S
 Open a dedicated full page in the same tab. Show only **← Back**, the title, **Question 3 of 10**, the current exercise and relevant feedback or controls. Use legible typography (a larger base font), generous whitespace, restrained colours and clear keyboard focus. Centre the question vertically and horizontally in the space below the header on desktop; tall questions grow downwards. Keep authored line breaks (`\n`) so multi-line text shows one line per line. Avoid decorative panels, distracting animation and unrelated navigation.
 
 - Present one question at a time in order. No skipping or revisiting. Resolve every logical answer before advancing.
-- When a question's last answer is resolved correctly, show the ? feedback and a **Next** button; the student clicks **Next** to move to the next question (no automatic jump). When the last answer ends with a revealed solution, that solution's **Next** also moves on, so one click is enough. Within a question, a correct answer still moves focus to the next box.
-- Save after each submission and navigation transition. Restore the active question, field, resolved values, retry allowance, hint and pending solution acknowledgement on resume or refresh.
+- When a question's answers are all resolved, show the ✓ or answer feedback and keep the question on screen; the student clicks **Next** to move to the next question (no automatic jump).
+- Save after each check and navigation transition. Restore the active question, entered and resolved values, retry allowance and feedback on resume or refresh.
 - Back and browser Back return to `/student-new` (a fresh server render) with the scroll position restored from `sessionStorage`. Restore only the scroll position, not unit collapse state. Use the same mechanism for all same-tab launches (GP and quiz). Do not prompt when saved. Finish pending saves before leaving when possible. On save failure, keep the response available for retry.
 - Server state is authoritative. If the same attempt is open in two tabs, a stale tab's submission gets `409` and the page reloads to the current state.
 - Show **Not Started** or **In Progress [3 of 10]** on Assignments. Use the current question number for the in-progress display to match the header. Counts are questions, not logical answers. Students see no scores, percentages or performance classifications.
@@ -55,22 +55,23 @@ Open a dedicated full page in the same tab. Show only **← Back**, the title, *
 
 ## 4. Input and feedback rules
 
-A logical answer is one independently graded response, even when displayed as several boxes.
+A logical answer is one independently graded response, even when displayed as several boxes. Each question checks its answers in one of two ways, set by `input_sequence`:
+
+- **`free` (default) — check at the end.** Every unresolved box is editable in any order. Tab and leaving a box never check anything. **Next** stays disabled until every box is filled and every choice is selected; pressing it (or Enter when all are filled) checks all unresolved answers together.
+- **`strict` — check as you go** (step-by-step work such as long division). Only the next box in `inputs` order is editable. It is checked when completed and the student presses Enter, Tab or leaves it (selecting a choice checks it at once). **Next** appears only after the last box is resolved.
 
 | Event | Required behaviour |
 |---|---|
-| Enter, Tab or leaving a field by clicking elsewhere | Submit a changed, complete answer once. Deduplicate key, blur and repeated network events. |
-| Selecting a `choice` option (click, tap, or Enter/Space on a focused option) | Submit that option once. Deduplicate repeated clicks and network events. |
-| Empty, incomplete, malformed or outside permitted input constraints | Consume no attempt. Give guidance where relevant, including for a zero denominator. |
-| Correct first submission | Save as independent, lock and move focus to the next answer. After the question's last answer, show **Next**. |
-| First valid incorrect submission | Save the response, highlight the field and show the first matching hint or the required default hint. Allow one immediate retry. |
-| Correct retry | Save as assisted, lock and move focus to the next answer. After the question's last answer, show **Next**. |
-| Second valid incorrect submission | Save as incorrect. Reveal and lock only this answer, show its worked explanation and pause until **Next**. |
-| Next after disclosure | Resume remaining inputs, advance to the next question or complete the GP as applicable. |
+| Any checked answer empty, incomplete, malformed or outside permitted input constraints | Check nothing and consume no attempt. Give guidance for each such box, including for a zero denominator. |
+| Correct first answer | Save as independent and lock with ✓. |
+| First valid incorrect answer | Save the response, highlight the box and show the first matching hint or the default hint. Allow one retry of that box. |
+| Unchanged incorrect value on retry | Consume no attempt; ask the student to change it (strict mode ignores an unchanged value on blur). |
+| Correct retry | Save as assisted and lock with ✓. |
+| Second valid incorrect answer | Save as incorrect, reveal and lock the answer and show its worked solution. |
+| All answers resolved | Show **Next**; the click moves to the next question or completes the GP. |
 
-- Use one feedback panel below the question. Highlight the relevant field, announce feedback accessibly and clear stale feedback on advance. Use text or icons alongside colour.
-- In `strict` mode only the next unresolved logical answer is editable. Follow the input array order. In `free` mode, the default, allow any unresolved answer. Honour a clicked destination on success. Otherwise focus the next unresolved answer.
-- In both modes, block other answers during retry and disclosure. Keep corrected values visible. A click that triggers an incorrect submission must return focus to that answer. Never count an unchanged incorrect value again on blur.
+- Use one feedback panel below the question. Each box needing attention gets a small numbered badge (1, 2, …), and the panel lists the matching numbered hints, guidance or revealed answers, so feedback is tied to its box even for boxes on diagrams. Announce feedback accessibly (box names are read out) and clear stale feedback on advance. Use text or icons alongside colour.
+- A wrong choice stays marked and disabled during its retry. Correct and revealed answers stay visible and locked.
 - Store hint rules, default hints and worked solutions inside each question. Match ordered, allowlisted conditions against the normalized value of that input only (no cross-input conditions). The first match wins; otherwise show `default_hint`. No executable expressions or shared feedback library.
 - Each hint has exactly one condition key plus `code` and `message`, for example `{"equals": 72, "code": "HALF", "message": "…"}`. Allowed conditions in schema 1.0:
 
@@ -85,7 +86,7 @@ A logical answer is one independently graded response, even when displayed as se
 
 For `choice` inputs only `equals: "<option id>"` and `any_of: ["<option id>", …]` are valid; the validator rejects the other conditions.
 
-- `input_sequence` defaults to `free`. `strict` follows the `inputs` array order.
+- `input_sequence` defaults to `free` (check at the end). `strict` (check as you go) follows the `inputs` array order.
 
 ## 5. Rendering and validation
 

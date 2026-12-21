@@ -26,8 +26,13 @@ hint     = { <one condition>, code, message }
   Never put them in the document.
 - IDs (`question.id`, `input.id`, `option.id`) use letters, digits and underscores and start
   with a letter. Hint `code` values are `UPPER_SNAKE_CASE`.
-- `input_sequence` is `free` (default; any unresolved answer may be attempted) or `strict`
-  (answers are attempted in `inputs` array order).
+- `input_sequence` sets how a question is checked:
+  - `free` (default) — **check at the end**: the student fills every box in any order and
+    presses **Next**; all answers are checked together, with numbered hints for wrong ones.
+  - `strict` — **check as you go**: boxes unlock one at a time in `inputs` order and each is
+    checked as soon as it is completed. Use it for step-by-step work where each step builds on
+    the previous one (long division, multi-step calculations), so an early mistake is caught
+    before the student builds on it.
 - `objectives` and `objective` are informational and help reviewers map questions to goals.
 
 ## Input types

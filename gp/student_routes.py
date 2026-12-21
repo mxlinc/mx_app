@@ -47,9 +47,9 @@ def _student_api(handler):
         return jsonify({'ok': False, 'error': 'This practice changed in another window.', 'reload': True}), 409
 
 
-@gp_bp.post('/gp/api/play/submit')
-def gp_play_submit():
-    return _student_api(attempts.submit)
+@gp_bp.post('/gp/api/play/check')
+def gp_play_check():
+    return _student_api(attempts.check)
 
 
 @gp_bp.post('/gp/api/play/next')
