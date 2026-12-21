@@ -320,6 +320,25 @@ def acknowledge(user, code, data):
 
 # ── Reporting ────────────────────────────────────────────────────────────
 
+def reset_for_student(student, exercise):
+    """Give a student a fresh opportunity: close the current attempt and reassign the GP.
+
+    History is kept: the closed attempt and its responses stay visible on the attempt page.
+    The next launch creates a new attempt pinned to the latest published version.
+    """
+    work = MyWorkList.query.filter_by(user=student.username, item_code=exercise.code).first()
+    if not work:
+        raise GPError(404, 'This GP is not assigned to the student.')
+    attempt = current_attempt(student.id, exercise.id)
+    if attempt:
+        attempt.status = 'closed'
+        attempt.closed_at = _now()
+    work.status = 'assigned'
+    work.last_updated = _now()
+    db.session.commit()
+    return attempt
+
+
 def outcome_counts(attempt_id):
     rows = (db.session.query(GPResponse.outcome, db.func.count())
             .filter(GPResponse.attempt_id == attempt_id, GPResponse.outcome.isnot(None))

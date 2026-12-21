@@ -33,12 +33,12 @@ Implement GP as a fourth unit item alongside videos, quizzes and interactions. S
 2. Support editing question order, wording, visuals, fields, answers, feedback and solutions on that page. Validate on import and save. Show errors on the offending card by question and JSON path, for example `Q02 › inputs[1].answers[0]`. Preserve edits on failure. **Save draft** validates and saves the whole document atomically.
 3. Preview the student experience with the same renderer and validation behaviour in an isolated preview. Preview activity must never create student records.
 4. Publish explicitly. Each publication creates an immutable JSONB snapshot under the same GP code. Editing a published GP creates a draft. **Discard draft** reverts the editor to the latest published version. A never-published GP can be deleted. A published GP cannot be deleted or unpublished; it can be removed from a unit, which leaves existing work-list rows and attempts untouched (Fine-Tune repair flags them as `item_not_in_unit`).
-5. Pin each attempt to the latest published version at its first student launch. Preserve its content and grading rules through completion. Each student has one attempt per GP in Release 1. Fine-Tune status changes never create a new attempt:
+5. Pin each attempt to the latest published version at its first student launch. Preserve its content and grading rules through completion. A student has at most one current attempt per GP. Fine-Tune status changes never create a new attempt:
    - `assigned`: the GP appears in Assignments; launch creates the attempt the first time or resumes it. A completed attempt is never shown as active.
    - `future` / `expired`: hidden from the student and direct URLs are blocked. An in-progress attempt is frozen and resumes if set back to `assigned`.
    - `done` set manually on an unfinished GP: hidden from the student; the attempt stays incomplete and does not appear on Recent Submissions.
    - Student completion sets `my_work_list.status = 'done'` and leaves `score` and `incorrect` empty.
-   - A fresh opportunity comes only from an explicit **Reset GP** action in Fine-Tune, which closes the current attempt (in progress or completed), keeps all history and pins the next launch to the latest version. The action's placement is part of the design, but its implementation is deferred beyond Release 1.
+   - A fresh opportunity comes only from the explicit **↺ Reset** button on the GP row in Fine-Tune (shown once the student has an attempt). After confirmation it closes the current attempt (in progress or completed) and sets the GP back to Assigned. All history is kept and listed on the attempt page; Recent Submissions no longer shows the GP; the next launch starts a new attempt pinned to the latest published version.
 
 ## 3. Student experience
 
@@ -200,4 +200,4 @@ A repository skill (`.github/skills/mx-create-gp/SKILL.md`) takes learning objec
 - **Variety:** no two consecutive questions share the same task style or answer type. Mix inline inputs, overlays, choice buttons and SVG regions.
 - **Quality:** every input has a targeted hint for a likely misconception, a `default_hint` and a worked `solution`. Recompute every answer from its solution before upload.
 
-Deferred scope includes the **Reset GP** action (and verifying latest content on a fresh attempt), unpublishing, text answers, algebraic equivalence, cross-input validation, advanced dashboards, trend reports and automated revision assignments.
+Deferred scope includes unpublishing, text answers, algebraic equivalence, cross-input validation, advanced dashboards, trend reports and automated revision assignments.

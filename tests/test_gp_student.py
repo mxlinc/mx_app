@@ -147,6 +147,37 @@ class GPStudentTests(unittest.TestCase):
         self.assertTrue(advanced['question_complete'])
         self.assertEqual(advanced['next']['index'], 1)
 
+    def test_reset_keeps_history_and_starts_a_fresh_attempt_on_the_latest_version(self):
+        self.launch()
+        for question_id in ('Q01', 'Q02', 'Q03', 'Q04'):
+            self.answer_question(question_id)
+        first = self.attempt()
+        self.assertEqual(self.client.post('/gp/api/admin/reset', json={'student_id': self.student.id, 'gp': 'GP-0001'}).status_code, 403)
+
+        self.login(self.admin)
+        self.client.post('/gp/api/GP-0001/draft', json={'document': EXAMPLE})
+        self.client.post('/gp/api/GP-0001/publish', json={})
+        work = self.client.get(f'/unit/api/finetune-work?student_id={self.student.id}').json
+        self.assertTrue(work['units'][0]['items'][0]['can_reset'])
+        reset = self.client.post('/gp/api/admin/reset', json={'student_id': self.student.id, 'gp': 'GP-0001'})
+        self.assertEqual(reset.json['closed_attempt'], first.id)
+        self.assertEqual(db.session.get(MyWorkList, self.work.id).status, 'assigned')
+
+        self.login(self.student)
+        self.assertNotIn('GP-0001', self.client.get('/student-new/submissions').get_data(as_text=True))
+        self.assertIn('Not Started', self.client.get('/student-new').get_data(as_text=True))
+        self.assertEqual(self.launch().status_code, 200)
+        attempts = GPAttempt.query.filter_by(user_id=self.student.id).order_by(GPAttempt.id).all()
+        self.assertEqual([(a.status, a.version_id) for a in attempts], [('closed', 1), ('in_progress', 2)])
+        self.assertEqual(GPResponse.query.filter_by(attempt_id=first.id).count(), 15)  # history kept
+
+        self.rev = 0
+        self.submit('Q01', 'triangle', '36')
+        self.login(self.admin)
+        self.client.post('/gp/api/admin/reset', json={'student_id': self.student.id, 'gp': 'GP-0001'})  # in progress
+        history = self.client.get(f'/gp/admin/attempts?student={self.student.id}&gp=GP-0001').get_data(as_text=True)
+        self.assertEqual(history.count('(closed)'), 2)
+
     def test_strict_order_and_disclosure_require_next(self):
         self.launch()
         self.answer_question('Q01')

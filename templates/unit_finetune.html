@@ -170,6 +170,7 @@
     .bdg-views    { background: #eaf4fb; color: #2471a3; }
 
     .btn-right-grp { display: flex; gap: 4px; flex-shrink: 0; margin-left: auto; }
+    .btn-st.btn-reset { width: auto; padding: 0 0.5rem; color: #8a5a00; border-color: #e0b860; background: #fff8e1; }
     .count-badge   { background: var(--blue); color: #fff; font-size: 0.68rem; padding: 2px 7px; border-radius: 10px; flex-shrink: 0; }
 
     /* ── Empty / loading states ── */
@@ -352,6 +353,10 @@
       const viewsHtml = (item.views > 0)
         ? `<span class="bdg bdg-views ms-1">${item.views}</span>` : '';
       const typeIcon = item.type === 'gp' ? '<span title="Guided Practice">&#129513;</span> ' : '';
+      const resetHtml = item.can_reset
+        ? `<button class="btn-st btn-reset" title="Reset GP: close this attempt (history kept) and assign a fresh attempt"
+                  onclick="resetGp('${escAttr(item.item_code)}', this)">&#8634; Reset</button>`
+        : '';
 
       const aClass = item.status === 'assigned' ? 'btn-a-on' : 'btn-a-off';
 
@@ -364,6 +369,7 @@
         ${statusBadge(item.status)}
         ${scoreHtml}${progressHtml}${viewsHtml}
         <span class="btn-right-grp">
+          ${resetHtml}
           <button class="btn-st btn-f" title="Set Future"
                   onclick="setStatus(${item.id}, 'future', this)">F</button>
           <button class="btn-st btn-x" title="Set Expired"
@@ -515,6 +521,28 @@
       const isOpen  = body.style.display !== 'none';
       body.style.display = isOpen ? 'none' : '';
       section.classList.toggle('is-collapsed', isOpen);
+    }
+
+    // ── Reset GP (keeps history; the next launch starts a fresh attempt) ─────
+    async function resetGp(code, btn) {
+      const studentId = parseInt(studentSel.value);
+      if (!studentId) return;
+      if (!confirm(`Reset ${code} for this student?\n\nTheir current attempt is closed and kept in the attempt history. ` +
+                   `The GP is set to Assigned and their next launch starts a fresh attempt on the latest published version.`)) return;
+      btn.disabled = true;
+      try {
+        const res  = await fetch('/gp/api/admin/reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ student_id: studentId, gp: code }),
+        });
+        const data = await res.json();
+        if (!data.ok) { alert('Error: ' + (data.error || 'Unknown')); btn.disabled = false; return; }
+        await loadWorkList(studentId);
+      } catch (e) {
+        alert('Network error resetting the GP.');
+        btn.disabled = false;
+      }
     }
 
     // ── Status update ───────────────────────────────────────────────────────

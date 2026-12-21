@@ -250,6 +250,22 @@ def gp_admin_attempts():
                            exercise=exercise, student=student, rows=rows)
 
 
+@gp_bp.post('/gp/api/admin/reset')
+@admin_api
+def gp_admin_reset():
+    """Reset GP for one student: close the current attempt (history kept) and reassign."""
+    from gp.attempts import reset_for_student
+    data = _json_body()
+    student = db.session.get(UserTable, data.get('student_id') or 0)
+    exercise = GPExercise.query.filter_by(code=data.get('gp') or '').first()
+    if not student or not exercise:
+        raise GPError(404, 'Student or GP not found.')
+    closed = reset_for_student(student, exercise)
+    logger.info('GP reset: %s for %s (closed attempt %s) by %s',
+                exercise.code, student.username, closed.id if closed else None, current_user.username)
+    return jsonify({'ok': True, 'closed_attempt': closed.id if closed else None})
+
+
 # ── Token upload API (Client/GP_AUTHORING.md) ────────────────────────────
 
 def _upload_error(status, code, message, **extra):

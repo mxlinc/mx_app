@@ -2055,6 +2055,7 @@ def unit_finetune_work():
                 'detail_link': f'/gp/admin/attempts?student={student.id}&gp={exercise.code}',
                 'score': score_label(outcome_counts(attempt.id)) if attempt else None,
                 'progress': progress_label(attempt, total),
+                'can_reset': attempt is not None,
             }
 
     # ── Active units (not parked) ─────────────────────────────────────────
@@ -2154,6 +2155,7 @@ def unit_finetune_work():
                     'status': row.status or 'assigned',
                     'score': info.get('score'),
                     'progress': info.get('progress'),
+                    'can_reset': info.get('can_reset', False),
                     'incorrect': None,
                     'views': row.views or 0,
                     'questions_answered': 0,
