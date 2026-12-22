@@ -26,6 +26,7 @@ package-lock.json
 
 # Local scratch file
 manual use only
+user_table_backup.csv
 
 # Generated Guided Practice drafts (/mx-create-gp)
 gp_drafts/

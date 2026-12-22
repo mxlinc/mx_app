@@ -83,6 +83,19 @@ def _utc_now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+@upload_jobs_bp.get('/api/question-upload-capabilities')
+def upload_capabilities():
+    user = _token_user()
+    if not user:
+        return _error('unauthorized', 'A valid upload token is required.', 401)
+    return jsonify({
+        'version': 1,
+        'owner_id': user.id,
+        'zip': True,
+        'feedback_types': ['MCQ', 'MR', 'FILL', 'MHS'],
+    })
+
+
 @upload_jobs_bp.post('/api/question-upload-jobs')
 def submit_upload():
     user = _token_user()

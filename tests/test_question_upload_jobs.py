@@ -121,6 +121,17 @@ class QuestionUploadJobsTests(unittest.TestCase):
             headers={'Authorization': 'Bearer ' + (token if token is not None else self.token)},
         )
 
+    def test_capabilities_require_upload_token(self):
+        url = '/api/question-upload-capabilities'
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.get(url, headers={'Authorization': 'Bearer wrong'}).status_code, 401)
+        response = self.client.get(url, headers={'Authorization': 'Bearer ' + self.token})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {
+            'version': 1, 'owner_id': self.admin.id, 'zip': True,
+            'feedback_types': ['MCQ', 'MR', 'FILL', 'MHS'],
+        })
+
     def test_submit_replay_and_conflicting_content(self):
         submission_id = str(uuid.uuid4())
         first = self.submit(submission_id=submission_id)

@@ -79,6 +79,14 @@ single question. Measure student latency on the deployed infrastructure.
 
 ## API
 
+`GET /api/question-upload-capabilities` requires the same bearer token and
+returns `{"version":1,"owner_id":123,"zip":true,"feedback_types":["MCQ","MR","FILL","MHS"]}`.
+`owner_id` is the authenticated administrator's ID and lets a client detect a
+change of job owner before retrying an uncertain submission.
+Clients that require worked solutions should check this before submitting;
+a missing endpoint or missing required type means the deployed service must
+be updated before upload.
+
 `POST /api/question-upload-jobs` accepts a bearer token in `Authorization`,
 a UUID in `Idempotency-Key`, and exactly one multipart `file` field. The file
 must be either a UTF-8 `.txt` (up to 1 MiB) or a `.zip` (up to 10 MiB),

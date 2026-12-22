@@ -1,12 +1,13 @@
 """LMS (Learning Management System) routes."""
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, current_app
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, current_app, session
 from flask_login import login_required, current_user, login_user, logout_user
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from datetime import datetime, timedelta
 import logging
 import os
+import secrets
 from db import db
 from models import UserTable, UserWorks, MXWorks, MXWorkPacks, EmailMessage, DonePacks, ContactSubmission, Video, Interaction, AUnit, Quiz, MyWorkList, UserStreak, ParkedUnit, GPExercise
 from lms.utils import parse_email_content, update_work_with_result
@@ -1031,7 +1032,47 @@ def process_assignment():
 def admin_home_new():
     if current_user.user_role not in ('admin', 'admin_new'):
         return "Forbidden", 403
-    return render_template("admin_new.html")
+    if current_user.user_role == 'admin_new':
+        session.setdefault('create_user_csrf', secrets.token_urlsafe(32))
+    return render_template("admin_new.html", create_user_csrf=session.get('create_user_csrf'))
+
+
+@lms_bp.route('/admin-new/users', methods=['POST'])
+@login_required
+def create_user():
+    if not current_user.is_active or current_user.user_role != 'admin_new':
+        return jsonify(ok=False, error='Forbidden'), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error='Expected a JSON object.'), 400
+    expected = session.get('create_user_csrf')
+    supplied = data.get('csrf_token')
+    if (not isinstance(expected, str) or not isinstance(supplied, str)
+            or not supplied.isascii() or not secrets.compare_digest(expected, supplied)):
+        return jsonify(ok=False, error='Invalid request token. Reload the page and try again.'), 403
+
+    values = {}
+    for field in ('username', 'password_hash', 'user_role', 'full_name', 'student_level', 'hint'):
+        value = data.get(field)
+        if not isinstance(value, str):
+            return jsonify(ok=False, error=f'{field} must be a string.'), 400
+        values[field] = value if field == 'password_hash' else value.strip()
+    for field in ('username', 'password_hash', 'user_role', 'full_name'):
+        if not values[field].strip():
+            return jsonify(ok=False, error=f'{field} is required.'), 400
+    values['username'] = values['username'].lower()
+
+    try:
+        if UserTable.query.filter_by(username=values['username']).first():
+            return jsonify(ok=False, error='Username already exists.'), 409
+        db.session.add(UserTable(**values, is_active=True))
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        logger.exception('Could not create user')
+        return jsonify(ok=False, error='Could not create user. Please try again.'), 500
+    return jsonify(ok=True), 201
 
 
 @lms_bp.route('/student-new')

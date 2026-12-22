@@ -15,6 +15,8 @@ class UserTable(db.Model, UserMixin):
     user_role = db.Column(db.String)   # admin / teacher / student_new / student
     password_hash = db.Column(db.String)  # for demo only, use hashing in prod
     is_active = db.Column(db.Boolean, default=True)
+    student_level = db.Column(db.String)
+    hint = db.Column(db.String)
     # Controls whether the user should appear on assignment lists
     can_assign_work = db.Column(db.Boolean, default=True)
 
