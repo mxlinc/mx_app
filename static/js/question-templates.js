@@ -1,4 +1,9 @@
 ﻿class QuestionTemplates {
+    static _escapeAttr(value) {
+        return String(value || '').replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[c]);
+    }
     static _shuffle(arr) {
         const a = arr.slice();
         for (let i = a.length - 1; i > 0; i--) {
@@ -67,6 +72,24 @@
     static OHS(question) {
         if (!question.image_url) return '<div class="template-question template-ohs template-error">No image</div>';
         return `<div class="template-question template-ohs"><div class="template-stem">${question.stem || ''}</div><div class="template-ohs-container"><img id="template-ohs-image" src="${question.image_url}" alt="Question image" class="template-ohs-image" usemap="#ohs-map"><svg id="template-ohs-overlay" class="template-ohs-overlay" style="position: absolute; top: 0; left: 0;"></svg></div></div>`;
+    }
+    static MHS(question) {
+        if (!question.image_url) return '<div class="template-question template-error">No image</div>';
+        const src = this._escapeAttr(question.image_url);
+        const alt = this._escapeAttr(question.image?.alt);
+        return `<div class="template-question template-mhs">
+            <div class="template-stem">${question.stem || ''}</div>
+            <p class="mhs-instructions">${question.mode === 'single' ? 'Select one location.' : 'Select every correct location.'}</p>
+            <div class="mhs-image-container" style="position:relative;display:table;max-width:100%">
+                <img class="mhs-image" src="${src}" alt="${alt}" style="display:block;max-width:100%;height:auto">
+                <svg class="mhs-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"
+                    tabindex="0" role="application" aria-label="Image selection: use arrow keys and Enter"
+                    style="position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation"></svg>
+            </div>
+            <div class="mhs-region-buttons"></div>
+            <div class="mhs-selections" aria-live="polite"></div>
+            <div class="mhs-status" role="status"></div>
+        </div>`;
     }
     static FEVAL(question) {
         const blanks = question.input?.blanks || [];

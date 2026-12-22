@@ -131,13 +131,9 @@ def get_display_question(question_id):
 @login_required
 def delete_question(question_id):
     """Delete a question and its associated image file from disk."""
-    import os
-    from config import QIMAGE_PATH
-
     q = QBank.query.get(question_id)
     if not q:
         return jsonify({"ok": False, "error": "Question not found"}), 404
-
     payload = request.get_json(silent=True) or {}
     exclude_quiz_id = payload.get("exclude_quiz_id")
 
@@ -149,19 +145,6 @@ def delete_question(question_id):
                         "error": f"Cannot delete — used in {len(blocking)} quiz(zes): {names}"}), 400
 
     image_src = (q.json or {}).get("image", {}).get("src") if isinstance(q.json, dict) else None
-    if image_src:
-        if image_src.startswith("/qimage/"):
-            img_path = os.path.join(QIMAGE_PATH, image_src[len("/qimage/"):])
-        elif image_src.startswith("/static/qimage/"):
-            img_path = os.path.join(QIMAGE_PATH, image_src[len("/static/qimage/"):])
-        else:
-            img_path = None
-        if img_path and os.path.exists(img_path):
-            try:
-                os.remove(img_path)
-            except Exception:
-                pass
-
     # Remove this question's ID from question_ids of all quizzes that reference it
     for qz in _quizzes_using_question(question_id):
         ids = [i.strip() for i in (qz.question_ids or '').split(',') if i.strip()]
@@ -170,6 +153,7 @@ def delete_question(question_id):
 
     db.session.delete(q)
     db.session.commit()
+    delete_unreferenced_image(image_src)
     return jsonify({"ok": True})
 
 
@@ -694,6 +678,35 @@ def export_questions():
     )
 
 
+def _mhs_review_image(question, user_answer, src):
+    import html
+    import json
+
+    correct_ids = set(question.get('answer', {}).get('correct_hotspot_ids', []))
+    rectangles = ''.join(
+        f'<rect x="{r["x"] * 1000}" y="{r["y"] * 1000}" '
+        f'width="{r["width"] * 1000}" height="{r["height"] * 1000}" '
+        'fill="rgba(0,150,0,.25)" stroke="green" stroke-width="5"/>'
+        for r in question.get('hotspots', []) if r['id'] in correct_ids
+    )
+    try:
+        points = json.loads(user_answer)
+    except (ValueError, TypeError):
+        points = []
+    markers = ''.join(
+        f'<circle cx="{float(p["x"]) * 1000}" cy="{float(p["y"]) * 1000}" '
+        'r="15" fill="#145c8a" stroke="white" stroke-width="5"/>'
+        for p in points
+    )
+    return (
+        '<div class="q-image" style="position:relative;display:table;max-width:50%">'
+        f'<img src="{html.escape(src, quote=True)}" alt="" style="max-width:100%;display:block">'
+        '<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" '
+        'style="position:absolute;inset:0;width:100%;height:100%">'
+        f'{rectangles}{markers}</svg></div>'
+    )
+
+
 def generate_review_html(*, student_name, quiz_title, score, completed_at, total, questions):
     """Return a self-contained HTML page showing incorrect answers for admin review.
 
@@ -776,7 +789,10 @@ def generate_review_html(*, student_name, quiz_title, score, completed_at, total
         img_html = ''
         if q.get('image', {}).get('src'):
             src = embed_image(q['image']['src'])
-            img_html = f'<div class="q-image"><img src="{src}" alt=""></div>'
+            if qtype == 'mhs':
+                img_html = _mhs_review_image(q, user, src)
+            else:
+                img_html = f'<div class="q-image"><img src="{src}" alt=""></div>'
 
         blocks.append(f"""
         <div class="review-block">
@@ -1052,7 +1068,6 @@ def delete_questions():
         existing_count = QBank.query.filter(QBank.id.in_(question_ids)).count()
         if existing_count != len(question_ids):
             return jsonify({"ok": False, "error": "One or more questions do not exist"}), 400
-
         # Block if any selected question is used in a quiz
         blocked = []
         for qid in question_ids:
@@ -1388,6 +1403,9 @@ def _parse_mixed_upload(text):
         elif current is None:
             continue
         elif key == 'type':
+            if current.get('type') == 'MHS':
+                current.setdefault('mhs_errors', []).append('Duplicate type field.')
+                continue
             current['type'] = value.upper()
             # Initialise type-specific containers
             if current['type'] in ('MCQ', 'MR'):
@@ -1396,6 +1414,25 @@ def _parse_mixed_upload(text):
                     current.setdefault('correct_ids', [])
             elif current['type'] == 'FILL':
                 current.setdefault('blanks', [])
+            elif current['type'] == 'MHS':
+                current.setdefault('mhs_fields', {})
+        elif current.get('type') == 'MHS':
+            allowed = {'image', 'image_alt', 'mode', 'visibility', 'answer', 'feedback',
+                       'hotspot1', 'hotspot2', 'hotspot3', 'hotspot4', 'hotspot5'}
+            fields = current['mhs_fields']
+            if key not in allowed:
+                current.setdefault('mhs_errors', []).append(f'Unknown MHS field: {key}.')
+            elif key in fields:
+                current.setdefault('mhs_errors', []).append(f'Duplicate MHS field: {key}.')
+            else:
+                fields[key] = value
+        elif key == 'feedback' and current.get('type') in ('MCQ', 'MR', 'FILL'):
+            if 'feedback' in current:
+                current['feedback_error'] = 'Duplicate feedback field.'
+            else:
+                current['feedback'] = value
+                if not value:
+                    current['feedback_error'] = 'Feedback must not be empty.'
         elif key.startswith('opt') and current.get('type') in ('MCQ', 'MR'):
             current.setdefault('options', []).append({'id': key, 'latex': value})
         elif key == 'answer' and current.get('type') == 'MR':
@@ -1474,7 +1511,7 @@ def upload_mixed():
             image_file = None
             commit_started = False
             try:
-                result = process_mixed_blocks([block], topic, subtopic, level, commit=False)[0]
+                result = process_mixed_blocks([block], topic, subtopic, level, commit=False, archive_input=True)[0]
                 result['n'] = number
                 if result['ok']:
                     image_file = attach_image(result, reference, archive)
@@ -1491,11 +1528,12 @@ def upload_mixed():
     return jsonify({'ok': True, 'results': results, 'saved': saved, 'failed': len(results) - saved})
 
 
-def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True):
+def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True, archive_input=False):
     """Save parsed mixed questions, optionally leaving the transaction to the caller."""
     from qb.handlers.mcq import MCQHandler
     from qb.handlers.mr import MRHandler
     from qb.handlers.fill import FILLHandler
+    from qb.handlers.mhs import MHSHandler, MHSError, question_from_upload
 
     results = []
     for n, block in enumerate(blocks, 1):
@@ -1506,12 +1544,18 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True):
         if not stem_raw:
             results.append({'n': n, 'ok': False, 'error': 'Empty question text — skipped'})
             continue
-        if q_type not in ('MCQ', 'MR', 'FILL'):
+        if q_type not in ('MCQ', 'MR', 'FILL', 'MHS'):
             results.append({'n': n, 'ok': False, 'preview': preview,
                             'error': f"Missing or unknown type= (got {q_type!r}) — skipped"})
             continue
+        if block.get('feedback_error'):
+            results.append({'n': n, 'ok': False, 'preview': preview, 'error': block['feedback_error']})
+            continue
 
         stem_latex = stem_raw
+        stem = {'latex': stem_latex}
+        if 'feedback' in block:
+            stem['feedback'] = {'latex': block['feedback']}
 
         try:
             if q_type == 'MCQ':
@@ -1524,7 +1568,7 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True):
                     'type': 'mcq',
                     'topic': topic, 'subtopic': subtopic, 'level': level,
                     'question': {
-                        'stem':  {'latex': stem_latex},
+                        'stem':  stem,
                         'type':  'mcq',
                         'input': {'options': options, 'shuffle': True},
                         'answer': {'correct_option_id': 'opt1'},
@@ -1547,7 +1591,7 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True):
                     'type': 'mr',
                     'topic': topic, 'subtopic': subtopic, 'level': level,
                     'question': {
-                        'stem':  {'latex': stem_latex},
+                        'stem':  stem,
                         'type':  'mr',
                         'input': {'options': options, 'shuffle': True},
                         'answer': {'correct_option_ids': correct_ids},
@@ -1555,7 +1599,7 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True):
                 }
                 q, error = MRHandler.save_question(data, commit=False)
 
-            else:  # FILL
+            elif q_type == 'FILL':
                 blanks = block.get('blanks', [])
                 if not blanks:
                     results.append({'n': n, 'ok': False, 'preview': preview,
@@ -1597,13 +1641,23 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True):
                     'type': 'fill',
                     'topic': topic, 'subtopic': subtopic, 'level': level,
                     'question': {
-                        'stem':   {'latex': stem_latex},
+                        'stem':   stem,
                         'type':   'fill',
                         'input':  {'blanks': input_blanks},
                         'answer': {'correct': answer_correct},
                     },
                 }
                 q, error = FILLHandler.save_question(data, commit=False)
+
+            else:
+                if block.get('mhs_errors'):
+                    raise MHSError('; '.join(block['mhs_errors']))
+                if not archive_input:
+                    raise MHSError('MHS requires an image in a ZIP archive.')
+                question = question_from_upload(stem_latex, block.get('mhs_fields', {}))
+                q, error = MHSHandler.save_question({
+                    'question': question, 'topic': topic, 'subtopic': subtopic, 'level': level,
+                }, commit=False, upload=True)
 
             if error:
                 db.session.rollback()
@@ -1706,7 +1760,8 @@ def generate_review_set_html(*, student_name, quizzes, n, n_fetched=None):
             img_html = ''
             if q.get('image', {}).get('src'):
                 src = embed_image(q['image']['src'])
-                img_html = f'<div class="q-image"><img src="{src}" alt=""></div>'
+                img_html = (_mhs_review_image(q, user, src) if qtype == 'mhs'
+                            else f'<div class="q-image"><img src="{src}" alt=""></div>')
             blocks.append(f"""
         <div class="review-block">
           <div class="q-row">

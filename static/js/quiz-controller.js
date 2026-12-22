@@ -30,6 +30,8 @@ class QuizController {
         this.currentIndex    = options.startingIndex || 0;
         this.answeredIds     = new Set(options.answeredIds || []);
         this.alreadyComplete = options.alreadyComplete || false;
+        this.pending         = null;
+        this.hasMhs          = this.questions.some(q => q.type?.toLowerCase() === 'mhs');
         this.onClose         = options.onClose || null;
 
         this.component    = null;
@@ -133,6 +135,10 @@ class QuizController {
 
     async _handleSubmit() {
         if (!this.component) return;
+        if (this.pending) {
+            await this._retryPending();
+            return;
+        }
 
         const answer = this.component.getAnswer();
         if (!answer) {
@@ -151,7 +157,7 @@ class QuizController {
         const isLast    = this.currentIndex === this.questions.length - 1;
 
         if (this.mode === 'execution') {
-            await this._saveAnswer(question, answer, isCorrect);
+            if (!await this._saveAnswer(question, answer, isCorrect)) return;
         }
 
         this._hideBtn('submitBtn');
@@ -185,20 +191,28 @@ class QuizController {
     // ── Backend save ────────────────────────────────────────────────────────────
 
     async _completeQuiz() {
+        if (this.hasMhs) this._nextBtn.disabled = true;
         try {
             const res  = await fetch('/quiz/api/complete-quiz', {
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body:    JSON.stringify({ user_id: this.userId, quiz_id: this.quizId }),
             });
+            if (this.hasMhs && !res.ok) throw new Error('Completion could not be saved.');
             const data = res.ok ? await res.json() : {};
+            if (this.hasMhs && !data.ok) throw new Error(data.error || 'Completion could not be saved.');
             const scoreText = (data.correct != null && data.total != null)
                 ? `${data.correct} out of ${data.total}`
                 : '';
             this._showCompletionWithScore(scoreText);
         } catch (err) {
             console.error('Error completing quiz:', err);
-            this._showCompletionWithScore('');
+            if (this.hasMhs) {
+                alert('Unable to save completion. Please click Next to retry.');
+                this._nextBtn.disabled = false;
+            } else {
+                this._showCompletionWithScore('');
+            }
         }
     }
 
@@ -215,6 +229,10 @@ class QuizController {
                 correct_answer:    correctAnswerStr,
                 is_correct:        isCorrect,
             };
+            if (question.type?.toLowerCase() === 'mhs') {
+                this.pending = payload;
+                return await this._retryPending();
+            }
             const res = await fetch('/quiz/api/submit-answer', {
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -228,6 +246,37 @@ class QuizController {
             }
         } catch (err) {
             console.error('Error saving answer:', err);
+            if (question.type?.toLowerCase() === 'mhs') {
+                alert('Unable to prepare your locked answer for saving. Please retry.');
+                this._submitBtn.textContent = 'RETRY SAVE';
+                this._submitBtn.disabled = false;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    async _retryPending() {
+        this._submitBtn.disabled = true;
+        try {
+            const res = await fetch('/quiz/api/submit-answer', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(this.pending),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Unable to save answer.');
+            this._updateStreak(data.streak ?? 0);
+            this.pending = null;
+            this._submitBtn.textContent = 'SUBMIT';
+            this._hideBtn('submitBtn');
+            this._showBtn('nextBtn');
+            return true;
+        } catch (error) {
+            console.error('Unable to save quiz answer:', error);
+            alert('Your answer is locked but has not been confirmed. Please retry saving it.');
+            this._submitBtn.textContent = 'RETRY SAVE';
+            this._submitBtn.disabled = false;
+            return false;
         }
     }
 
@@ -353,6 +402,7 @@ class QuizController {
                 return `${label}: ${this._formatCorrectEntry(entry)}`;
             }).join('; ');
         }
+        if (type === 'mhs') return (question.answer?.correct_hotspot_ids || []).join(', ');
         // ohs / feval — rules-based, no single correct value
         return null;
     }

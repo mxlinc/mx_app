@@ -16,6 +16,7 @@ from qb.handlers.fill import FILLHandler
 from qb.handlers.ohs import OHSHandler
 from qb.handlers.feval import FEVALHandler
 from qb.handlers.algebra import AlgebraHandler
+from qb.handlers.mhs import MHSHandler
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ _HANDLERS = {
     "ohs":     OHSHandler,
     "feval":   FEVALHandler,
     "algebra": AlgebraHandler,
+    "mhs":     MHSHandler,
 }
 
 

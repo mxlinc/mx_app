@@ -12,6 +12,7 @@
             <option value="mr">MR</option>
             <option value="fill">FILL</option>
             <option value="ohs">OHS</option>
+            <option value="mhs">MHS</option>
             <option value="feval">FEVAL</option>
             <option value="algebra">Algebra</option>
         </select>
@@ -142,6 +143,8 @@
                 <i class="fas fa-redo"></i> Clear HotSpot
             </button>
         </div>
+
+        {% include '_mhs_builder_fields.html' %}
 
         <!-- FEVAL -->
         <div id="feval-section" class="form-section" style="display:none;">

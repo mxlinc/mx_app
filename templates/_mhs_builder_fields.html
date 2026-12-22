@@ -1,0 +1,13 @@
+<div id="mhs-section" class="form-section" style="display:none;">
+    <div class="section-title">Multi Hotspot</div>
+    <label for="mhs-alt">Image description (required)</label>
+    <input id="mhs-alt" type="text">
+    <label for="mhs-mode">Selection mode</label>
+    <select id="mhs-mode"><option value="single">Select one</option><option value="all">Select all</option></select>
+    <label for="mhs-visibility">Hotspots before submit</label>
+    <select id="mhs-visibility"><option value="hidden">Hidden</option><option value="visible">Visible</option></select>
+    <p>Draw up to five rectangles. Drag a rectangle to move it; drag its lower-right corner to resize it.</p>
+    <canvas id="mhsCanvas" style="display:none;max-width:100%;border:1px solid #aaa;cursor:crosshair;touch-action:none"></canvas>
+    <p id="mhs-placeholder">Upload an image to draw hotspots.</p>
+    <div id="mhs-regions"></div>
+</div>

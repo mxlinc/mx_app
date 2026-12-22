@@ -578,6 +578,182 @@ class TemplateHandlerFEVAL extends TemplateHandler {
     }
 }
 
+class TemplateHandlerMHS extends TemplateHandler {
+    constructor(container, question, readOnly = false) {
+        super(container, question, readOnly);
+        this.points = [];
+        this.cursor = {x: 0.5, y: 0.5};
+        this.locked = false;
+        this.ready = false;
+        this.correctHotspots = [];
+    }
+
+    getAnswer() { return this.points.length ? this.points.map(point => ({...point})) : null; }
+
+    select(point) {
+        if (this.locked || !this.ready) return;
+        if (this.question.mode === 'single') this.points = [point];
+        else if (this.points.length < 5) this.points.push(point);
+        else {
+            this.container.querySelector('.mhs-status').textContent = 'Remove a selection before adding another.';
+            return;
+        }
+        this.draw();
+    }
+
+    attachListeners() {
+        this.svg = this.container.querySelector('.mhs-overlay');
+        this.image = this.container.querySelector('.mhs-image');
+        const status = this.container.querySelector('.mhs-status');
+        this.container.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && event.target.closest('.mhs-overlay, .mhs-selections, .mhs-region-buttons')) {
+                event.stopPropagation();
+            }
+        });
+        const loaded = () => {
+            this.ready = !!this.image.naturalWidth;
+            status.textContent = this.ready ? '' : 'Unable to load the image.';
+            this.draw();
+        };
+        this.image.addEventListener('load', loaded);
+        this.image.addEventListener('error', () => {
+            this.ready = false;
+            status.textContent = 'Unable to load the image. Please try again later.';
+        });
+        if (this.image.complete) loaded();
+        this.svg.addEventListener('click', event => {
+            const rect = this.svg.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            this.select({
+                x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+                y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+            });
+        });
+        this.svg.addEventListener('keydown', event => {
+            if (this.locked || !this.ready) return;
+            const step = event.shiftKey ? 0.001 : 0.01;
+            const delta = {ArrowLeft: [-step, 0], ArrowRight: [step, 0],
+                ArrowUp: [0, -step], ArrowDown: [0, step]}[event.key];
+            if (delta) {
+                event.preventDefault();
+                this.cursor.x = Math.max(0, Math.min(1, this.cursor.x + delta[0]));
+                this.cursor.y = Math.max(0, Math.min(1, this.cursor.y + delta[1]));
+                status.textContent = `Cursor ${Math.round(this.cursor.x * 100)}%, ${Math.round(this.cursor.y * 100)}%`;
+                this.draw();
+            } else if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                this.select({...this.cursor});
+            }
+        });
+        if (this.readOnly) this.locked = true;
+        this.draw();
+    }
+
+    draw() {
+        if (!this.svg) return;
+        const ns = 'http://www.w3.org/2000/svg';
+        this.svg.replaceChildren();
+        const rect = (hotspot, className) => {
+            const el = document.createElementNS(ns, 'rect');
+            for (const key of ['x', 'y', 'width', 'height']) el.setAttribute(key, hotspot[key] * 1000);
+            el.setAttribute('fill', className === 'correct' ? 'rgba(0,150,0,.25)' : 'none');
+            el.setAttribute('stroke', className === 'correct' ? 'green' : '#145c8a');
+            el.setAttribute('stroke-width', '5');
+            el.setAttribute('vector-effect', 'non-scaling-stroke');
+            el.style.pointerEvents = 'none';
+            this.svg.appendChild(el);
+        };
+        if (this.question.visibility === 'visible')
+            (this.question.hotspots || []).forEach(hotspot => rect(hotspot, 'region'));
+        this.correctHotspots.forEach(hotspot => rect(hotspot, 'correct'));
+        this.points.forEach((point, index) => {
+            const circle = document.createElementNS(ns, 'circle');
+            circle.setAttribute('cx', point.x * 1000);
+            circle.setAttribute('cy', point.y * 1000);
+            circle.setAttribute('r', '15');
+            circle.setAttribute('fill', '#145c8a');
+            circle.setAttribute('stroke', 'white');
+            circle.setAttribute('stroke-width', '5');
+            circle.style.pointerEvents = 'none';
+            this.svg.appendChild(circle);
+            const label = document.createElementNS(ns, 'text');
+            label.setAttribute('x', point.x * 1000);
+            label.setAttribute('y', point.y * 1000 + 5);
+            label.setAttribute('text-anchor', 'middle');
+            label.setAttribute('fill', 'white');
+            label.setAttribute('font-size', '18');
+            label.style.pointerEvents = 'none';
+            label.textContent = String(index + 1);
+            this.svg.appendChild(label);
+        });
+        if (!this.locked && this.svg === document.activeElement) {
+            const cursor = document.createElementNS(ns, 'circle');
+            cursor.setAttribute('cx', this.cursor.x * 1000);
+            cursor.setAttribute('cy', this.cursor.y * 1000);
+            cursor.setAttribute('r', '22');
+            cursor.setAttribute('fill', 'none');
+            cursor.setAttribute('stroke', '#e65c00');
+            cursor.setAttribute('stroke-width', '5');
+            cursor.style.pointerEvents = 'none';
+            this.svg.appendChild(cursor);
+        }
+        const selections = this.container.querySelector('.mhs-selections');
+        selections.replaceChildren();
+        this.points.forEach((point, index) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = `Remove selection ${index + 1}`;
+            button.disabled = this.locked;
+            button.addEventListener('click', () => { this.points.splice(index, 1); this.draw(); });
+            selections.appendChild(button);
+        });
+        if (this.question.mode === 'all' && this.points.length > 0) {
+            const clear = document.createElement('button');
+            clear.type = 'button';
+            clear.textContent = 'Clear selections';
+            clear.disabled = this.locked;
+            clear.addEventListener('click', () => { this.points = []; this.draw(); });
+            selections.appendChild(clear);
+        }
+        const regions = this.container.querySelector('.mhs-region-buttons');
+        regions.replaceChildren();
+        if (this.question.visibility === 'visible') {
+            (this.question.hotspots || []).forEach((hotspot, index) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = `Select region ${index + 1}`;
+                button.disabled = this.locked || !this.ready;
+                button.addEventListener('click', () => this.select({
+                    x: hotspot.x + hotspot.width / 2, y: hotspot.y + hotspot.height / 2,
+                }));
+                regions.appendChild(button);
+            });
+        }
+    }
+
+    disable() { this.locked = true; this.draw(); }
+
+    async checkAsync(points) {
+        const regions = this.question.hotspots || [];
+        const correct = new Set(this.question.answer?.correct_hotspot_ids || []);
+        const edge = (start, size) => Math.round((start + size) * 1000000) / 1000000;
+        const hits = points.map(point => regions.find(r => point.x >= r.x
+            && point.y >= r.y && point.y <= edge(r.y, r.height)
+            && point.x <= edge(r.x, r.width))?.id || null);
+        const isCorrect = this.question.mode === 'single' ? correct.has(hits[0])
+            : !hits.includes(null) && new Set(hits).size === hits.length
+                && hits.length === correct.size && hits.every(id => correct.has(id));
+        this.correctHotspots = isCorrect ? [] : regions.filter(r => correct.has(r.id));
+        return isCorrect;
+    }
+
+    showFeedback(isCorrect, message) {
+        this.disable();
+        super.showFeedback(isCorrect, isCorrect ? '✓ Correct!'
+            : `✗ Incorrect${message ? `<br>${message}` : ''}`);
+    }
+}
+
 // ── ALGEBRA ────────────────────────────────────────────────────────────────────
 class TemplateHandlerALGEBRA extends TemplateHandler {
     getAnswer() {
@@ -699,6 +875,7 @@ function getTemplateHandler(type, container, question, readOnly) {
         MR:      TemplateHandlerMR,
         FILL:    TemplateHandlerFILL,
         OHS:     TemplateHandlerOHS,
+        MHS:     TemplateHandlerMHS,
         FEVAL:   TemplateHandlerFEVAL,
         ALGEBRA: TemplateHandlerALGEBRA,
     };

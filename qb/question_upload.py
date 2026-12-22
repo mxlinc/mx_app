@@ -56,6 +56,8 @@ def read_text(content):
         raise UploadError('File must be UTF-8.') from exc
     if any(image_references(text_content)):
         raise UploadError('Image references require a ZIP archive.')
+    if re.search(r'(?im)^[ \t]*type[ \t]*=[ \t]*mhs[ \t]*$', text_content):
+        raise UploadError('MHS questions require a ZIP archive with an image.')
     return text_content
 
 
@@ -141,7 +143,9 @@ def attach_image(result, reference, archive_bytes):
         question = db.session.get(QBank, result['id'])
         if not image_src or not question:
             raise ValueError('Could not attach the image to the saved question.')
-        question.json = {**question.json, 'image': {'src': image_src, 'alt': ''}}
+        image_fields = dict(question.json.get('image') or {}) if question.type == 'mhs' else {'alt': ''}
+        image_fields['src'] = image_src
+        question.json = {**question.json, 'image': image_fields}
     except Exception:
         remove_uncommitted_image(filename)
         raise

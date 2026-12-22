@@ -87,6 +87,9 @@ function handleImagePreview() {
             const hadHotspot = !!(ohsHotspot || ohsOriginalHotspot);
             resetOHSHotspot();
             initializeOHSCanvas();
+            mhsRegions = [];
+            initializeMHSCanvas();
+            renderMHSRegions();
             if (hadHotspot && document.getElementById('questionType').value.toLowerCase() === 'ohs') {
                 showMessage('New image loaded. Please draw the hotspot again.', 'error');
             }
@@ -214,6 +217,23 @@ async function collectData() {
         question = collectFEVALData();
     } else if (questionType === 'algebra') {
         question = collectAlgebraData();
+    } else if (questionType === 'mhs') {
+        const hotspots = mhsRegions.map((region, index) => ({
+            id: `hotspot${index + 1}`,
+            x: region.x, y: region.y, width: region.width, height: region.height,
+        }));
+        const stem = {latex: document.getElementById('stem_latex').value.trim()};
+        const feedback = document.getElementById('feedback_latex').value.trim();
+        if (feedback) stem.feedback = {latex: feedback};
+        question = {
+            type: 'mhs', stem,
+            image: {alt: document.getElementById('mhs-alt').value.trim()},
+            mode: document.getElementById('mhs-mode').value,
+            visibility: document.getElementById('mhs-visibility').value,
+            hotspots,
+            answer: {correct_hotspot_ids: mhsRegions.flatMap((region, index) =>
+                region.correct ? [`hotspot${index + 1}`] : [])},
+        };
     } else if (questionType === 'ohs') {
         // An untouched hotspot is sent back exactly as stored, so editing other fields
         // never rewrites it. A newly drawn one is saved in the current format.
@@ -293,6 +313,7 @@ async function save() {
             case 'ALGEBRA':
                 validator = { validate: () => true };
                 break;
+            case 'MHS':
             case 'OHS':
                 // OHS needs an image: a new upload, or (when editing) the existing one not removed
                 if (!data.image_data_url && (!data.id || data.remove_image)) {
@@ -544,6 +565,139 @@ function updateOHSDisplay() {
     }
 }
 
+// MHS geometry is stored independently of the legacy OHS canvas.
+let mhsRegions = [];
+let mhsImage = null;
+
+function initializeMHSCanvas() {
+    const canvas = document.getElementById('mhsCanvas');
+    const placeholder = document.getElementById('mhs-placeholder');
+    if (!canvas || !placeholder) return;
+    const src = getPreviewImageSrc();
+    if (!src) {
+        mhsImage = null;
+        canvas.style.display = 'none';
+        placeholder.style.display = 'block';
+        return;
+    }
+    const image = new Image();
+    image.onload = () => {
+        if (getPreviewImageSrc() !== src) return;
+        mhsImage = image;
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        canvas.style.display = 'block';
+        placeholder.style.display = 'none';
+        drawMHSCanvas();
+    };
+    image.onerror = () => showMessage('Unable to load the MHS image.', 'error');
+    image.src = src;
+}
+
+function drawMHSCanvas() {
+    const canvas = document.getElementById('mhsCanvas');
+    if (!canvas || !mhsImage) return;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(mhsImage, 0, 0);
+    const scale = canvas.width / (canvas.clientWidth || canvas.width);
+    mhsRegions.forEach((region, index) => {
+        const x = region.x * canvas.width, y = region.y * canvas.height;
+        const w = region.width * canvas.width, h = region.height * canvas.height;
+        ctx.strokeStyle = region.correct ? '#13833a' : '#145c8a';
+        ctx.lineWidth = 3 * scale;
+        ctx.strokeRect(x, y, w, h);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.font = `${16 * scale}px sans-serif`;
+        ctx.fillText(String(index + 1), x + 4 * scale, y + 18 * scale);
+        ctx.fillRect(x + w - 5 * scale, y + h - 5 * scale, 10 * scale, 10 * scale);
+    });
+}
+
+function renderMHSRegions() {
+    const container = document.getElementById('mhs-regions');
+    if (!container) return;
+    container.replaceChildren();
+    mhsRegions.forEach((region, index) => {
+        const row = document.createElement('div');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = !!region.correct;
+        checkbox.id = `mhs-correct-${index}`;
+        checkbox.addEventListener('change', () => { region.correct = checkbox.checked; drawMHSCanvas(); });
+        const label = document.createElement('label');
+        label.htmlFor = checkbox.id;
+        label.textContent = `Region ${index + 1} is correct`;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = `Remove region ${index + 1}`;
+        remove.addEventListener('click', () => {
+            mhsRegions.splice(index, 1);
+            renderMHSRegions();
+            drawMHSCanvas();
+        });
+        row.append(checkbox, label, remove);
+        container.appendChild(row);
+    });
+}
+
+function initMHSCanvas() {
+    const canvas = document.getElementById('mhsCanvas');
+    if (!canvas) return;
+    let drag = null;
+    const point = event => {
+        const rect = canvas.getBoundingClientRect();
+        return {x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+            y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))};
+    };
+    const rounded = value => Math.round(value * 1000000) / 1000000;
+    canvas.addEventListener('pointerdown', event => {
+        if (!mhsImage || event.button !== 0) return;
+        event.preventDefault();
+        const start = point(event);
+        const index = mhsRegions.findIndex(r => start.x >= r.x && start.x <= r.x + r.width
+            && start.y >= r.y && start.y <= r.y + r.height);
+        if (index < 0 && mhsRegions.length >= 5) {
+            showMessage('MHS supports at most five hotspots.', 'error');
+            return;
+        }
+        const region = index < 0 ? null : {...mhsRegions[index]};
+        const bounds = canvas.getBoundingClientRect();
+        const resize = region && Math.abs(start.x - region.x - region.width) * bounds.width < 12
+            && Math.abs(start.y - region.y - region.height) * bounds.height < 12;
+        drag = {start, index, region, resize};
+        canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointerup', event => {
+        if (!drag) return;
+        const end = point(event);
+        let next;
+        if (drag.index < 0) {
+            const x1 = rounded(Math.min(drag.start.x, end.x));
+            const y1 = rounded(Math.min(drag.start.y, end.y));
+            next = {x: x1, y: y1, width: rounded(Math.max(drag.start.x, end.x)) - x1,
+                height: rounded(Math.max(drag.start.y, end.y)) - y1, correct: false};
+        } else if (drag.resize) {
+            next = {...drag.region, width: rounded(Math.max(drag.region.x, end.x)) - drag.region.x,
+                height: rounded(Math.max(drag.region.y, end.y)) - drag.region.y};
+        } else {
+            next = {...drag.region,
+                x: rounded(Math.max(0, Math.min(1 - drag.region.width, drag.region.x + end.x - drag.start.x))),
+                y: rounded(Math.max(0, Math.min(1 - drag.region.height, drag.region.y + end.y - drag.start.y)))};
+        }
+        next.width = rounded(next.width);
+        next.height = rounded(next.height);
+        if (next.width > 0 && next.height > 0) {
+            if (drag.index < 0) mhsRegions.push(next);
+            else mhsRegions[drag.index] = next;
+            renderMHSRegions();
+        } else showMessage('Draw a hotspot with positive width and height.', 'error');
+        drag = null;
+        drawMHSCanvas();
+    });
+    canvas.addEventListener('pointercancel', () => { drag = null; });
+}
+
 // ===== Clear Form =====
 function clearForm() {
     document.getElementById('stem_latex').value = '';
@@ -570,6 +724,12 @@ function clearForm() {
     // Clear OHS hotspot and canvas (preview src is already removed above)
     resetOHSHotspot();
     initializeOHSCanvas();
+    mhsRegions = [];
+    document.getElementById('mhs-alt').value = '';
+    document.getElementById('mhs-mode').value = 'single';
+    document.getElementById('mhs-visibility').value = 'hidden';
+    initializeMHSCanvas();
+    renderMHSRegions();
 
     // Clear FEVAL variables and rules
     const fevalVarsContainer = document.getElementById('feval-variables-container');
@@ -625,6 +785,9 @@ function discardImage() {
     removeImage = true;
     resetOHSHotspot();
     initializeOHSCanvas();
+    mhsRegions = [];
+    initializeMHSCanvas();
+    renderMHSRegions();
     showMessage('✓ Image removed.', 'success');
 }
 
@@ -754,6 +917,17 @@ async function loadQuestionForEdit(questionId) {
                     });
                 }
             }
+        } else if (questionType === 'mhs') {
+            document.getElementById('mhs-alt').value = question.image?.alt || '';
+            document.getElementById('mhs-mode').value = question.mode || 'single';
+            document.getElementById('mhs-visibility').value = question.visibility || 'hidden';
+            const correct = new Set(question.answer?.correct_hotspot_ids || []);
+            mhsRegions = (question.hotspots || []).map(region => ({
+                x: region.x, y: region.y, width: region.width, height: region.height,
+                correct: correct.has(region.id),
+            }));
+            renderMHSRegions();
+            initializeMHSCanvas();
         } else if (questionType === 'ohs') {
             // Converted for display once the image loads (initializeOHSCanvas).
             ohsOriginalHotspot = question.image?.hotspot || null;
@@ -837,6 +1011,7 @@ async function loadFormatSnippets() {
 // Call this from DOMContentLoaded after the page DOM is ready.
 // Attaches all event listeners for the builder form.
 function initBuilderForm() {
+    initMHSCanvas();
     // Save / Discard / Discard Image buttons
     document.getElementById('saveBtn').addEventListener('click', save);
     const _discardBtn = document.getElementById('discardBtn');
@@ -901,12 +1076,13 @@ function initBuilderForm() {
         const mrSection     = document.getElementById('mr-section');
         const fillSection   = document.getElementById('fill-section');
         const ohsSection    = document.getElementById('ohs-section');
+        const mhsSection    = document.getElementById('mhs-section');
         const fevalSection  = document.getElementById('feval-section');
         const algebraSection = document.getElementById('algebra-section');
         const addBlankBtn   = document.getElementById('addBlankBtn');
 
         // Hide all type-specific sections first
-        [mrSection, fillSection, ohsSection, fevalSection, algebraSection].forEach(s => {
+        [mrSection, fillSection, ohsSection, mhsSection, fevalSection, algebraSection].forEach(s => {
             if (s) s.style.display = 'none';
         });
 
@@ -925,6 +1101,11 @@ function initBuilderForm() {
             if (!editingQuestionId && document.getElementById('fill-blanks-container').children.length === 0) {
                 addBlankUI();
             }
+        } else if (type === 'mhs') {
+            mcqSection.style.display = 'none';
+            mhsSection.style.display = 'block';
+            lastQuestion.type = 'mhs';
+            setTimeout(() => { initializeMHSCanvas(); }, 100);
         } else if (type === 'ohs') {
             mcqSection.style.display = 'none';
             ohsSection.style.display = 'block';

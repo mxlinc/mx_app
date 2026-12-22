@@ -58,6 +58,12 @@ class FILLHandler:
                 question['stem']['html'] = latex_to_html(question['stem']['latex'])
             elif 'html' not in question['stem']:
                 question['stem']['html'] = question['stem'].get('latex', '')
+
+            if isinstance(question['stem'].get('feedback'), dict):
+                feedback = dict(question['stem']['feedback'])
+                if 'latex' in feedback:
+                    feedback['html'] = latex_to_html(feedback['latex'])
+                question['stem']['feedback'] = feedback
         
         # Blanks - convert labels to HTML
         if 'input' in question and 'blanks' in question['input']:

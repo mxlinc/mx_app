@@ -1,6 +1,8 @@
 # Question upload client documentation
 
-- [Service API and upload format](QUESTION_UPLOAD_SERVICE.md)
+- [Service API and upload format](QUESTION_UPLOAD_SERVICE.md), including the
+  worked-solution feedback field for all mixed-upload types
+- [MHS design and upload format](MHS_QUESTION_SPEC.md)
 - [LaTeX question-authoring guidelines](LATEX_AUTHORING_GUIDELINES.md)
 - [Guided Practice authoring and upload API](GP_AUTHORING.md), with
   [example document](GP_EXAMPLE.json) and

@@ -13,17 +13,29 @@ from flask_login import LoginManager
 from PIL import Image
 
 from db import db
-from models import QBank, QuestionUploadJob, QuestionUploadToken, UserTable
-from qb import question_bp
+from models import QBank, QuestionUploadJob, QuestionUploadToken, Quiz, UserTable
+from qb import qb_bp, question_bp
 from qb.upload_jobs import upload_jobs_bp
 
 
 MCQ = b'question=What is 2 + 2?\ntype=MCQ\nopt1=4\nopt2=3\n'
 MIXED = MCQ + b'\nquestion=Pick two\ntype=MR\nopt1=1\nopt2=2\nanswer=opt1\n'
+MHS = (
+    b'question=Select the triangle\ntype=MHS\nimage=images/shared.png\n'
+    b'image_alt=Three shapes\nmode=single\nvisibility=hidden\n'
+    b'hotspot1=0.1,0.1,0.2,0.2\nhotspot2=0.6,0.1,0.2,0.2\n'
+    b'answer=hotspot1\nfeedback=Look for three sides.\n'
+)
 ALL_TYPES = (
     MCQ
     + b'\nquestion=Pick two\ntype=MR\nopt1=1\nopt2=2\nopt3=3\nanswer=opt1,opt2\n'
     + b'\nquestion=Calculate\ntype=FILL\nlabel1=2 + 3 =\nanswer=5\n'
+)
+WITH_FEEDBACK = (
+    b'question=What is 2 + 2?\ntype=MCQ\nfeedback=Add: $2+2=4$.\nopt1=4\nopt2=3\n'
+    b'question=Pick two\ntype=MR\nfeedback=Both $1$ and $2$ work.\n'
+    b'opt1=1\nopt2=2\nopt3=3\nanswer=opt1,opt2\n'
+    b'question=Calculate\ntype=FILL\nfeedback=Add: $2+3=5$.\nlabel1=2 + 3 =\nanswer=5\n'
 )
 
 
@@ -56,12 +68,14 @@ class QuestionUploadJobsTests(unittest.TestCase):
         login = LoginManager(self.app)
         login.user_loader(lambda user_id: db.session.get(UserTable, int(user_id)))
         self.app.register_blueprint(question_bp)
+        self.app.register_blueprint(qb_bp)
         self.app.register_blueprint(upload_jobs_bp)
         self.app.url_build_error_handlers.append(lambda error, endpoint, values: '#')
         self.context = self.app.app_context()
         self.context.push()
         db.metadata.create_all(db.engine, tables=[
-            UserTable.__table__, QBank.__table__, QuestionUploadToken.__table__, QuestionUploadJob.__table__,
+            UserTable.__table__, QBank.__table__, Quiz.__table__,
+            QuestionUploadToken.__table__, QuestionUploadJob.__table__,
         ])
         self.admin = UserTable(username='admin', user_role='admin', is_active=True)
         self.student = UserTable(username='student', user_role='student', is_active=True)
@@ -117,6 +131,34 @@ class QuestionUploadJobsTests(unittest.TestCase):
         self.assertEqual(first.json, replay.json)
         self.assertEqual(conflict.status_code, 409)
         self.assertEqual(QuestionUploadJob.query.count(), 1)
+
+    def test_mhs_zip_upload_via_job_and_browser(self):
+        archive = make_zip(MHS, {'images/shared.png': make_image()})
+        with tempfile.TemporaryDirectory() as image_dir:
+            with patch('config.QIMAGE_PATH', image_dir), patch('qb.question_upload.QIMAGE_PATH', image_dir):
+                response = self.submit(archive, filename='questions.zip')
+                self.assertEqual(response.status_code, 202)
+                result = self.advance(response.json['job_id'], 1).json['result']
+                self.assertTrue(result['ok'], result)
+                question = db.session.get(QBank, result['id']).json
+                self.assertEqual(question['image']['alt'], 'Three shapes')
+                self.assertEqual(question['answer']['correct_hotspot_ids'], ['hotspot1'])
+                self.assertEqual(question['stem']['feedback']['latex'], 'Look for three sides.')
+                self.assertTrue((Path(image_dir) / question['image']['src'].split('/')[-1]).is_file())
+                self.login_as(self.admin)
+                browser = self.client.post('/question/api/upload-mixed', data={
+                    'file': (io.BytesIO(archive), 'questions.zip'),
+                })
+                self.assertEqual(browser.status_code, 200)
+                self.assertTrue(browser.json['results'][0]['ok'], browser.json)
+
+    def test_mhs_invalid_geometry_is_not_saved(self):
+        invalid = MHS.replace(b'hotspot1=0.1,0.1,0.2,0.2', b'hotspot1=0.9,0.1,0.2,0.2')
+        archive = make_zip(invalid, {'images/shared.png': make_image()})
+        response = self.submit(archive, filename='questions.zip')
+        result = self.advance(response.json['job_id'], 1).json['result']
+        self.assertFalse(result['ok'])
+        self.assertEqual(QBank.query.count(), 0)
 
     def test_zip_images_are_saved_and_resume_without_duplicates(self):
         image_questions = (
@@ -264,6 +306,73 @@ class QuestionUploadJobsTests(unittest.TestCase):
         self.assertEqual([item['qtype'] for item in job.results], ['MCQ', 'MR', 'FILL'])
         self.assertEqual(QBank.query.count(), 6)
         self.assertEqual(QBank.query.filter_by(topic='Algebra').count(), 3)
+
+    def test_feedback_uploads_for_all_types_via_browser_and_api(self):
+        expected = ['Add: $2+2=4$.', 'Both $1$ and $2$ work.', 'Add: $2+3=5$.']
+        self.login_as(self.admin)
+        for is_zip in (False, True):
+            with self.subTest(zip=is_zip):
+                content = make_zip(WITH_FEEDBACK) if is_zip else WITH_FEEDBACK
+                filename = 'questions.zip' if is_zip else 'questions.txt'
+                browser = self.client.post('/question/api/upload-mixed', data={
+                    'file': (io.BytesIO(content), filename),
+                })
+                self.assertEqual(browser.status_code, 200)
+                self.assertEqual((browser.json['saved'], browser.json['failed']), (3, 0))
+                job = self.submit(content, filename=filename)
+                self.assertEqual(job.status_code, 202)
+                api_results = [self.advance(job.json['job_id'], n).json['result'] for n in range(1, 4)]
+                for results in (browser.json['results'], api_results):
+                    for item, text in zip(results, expected):
+                        self.assertTrue(item['ok'], item)
+                        feedback = db.session.get(QBank, item['id']).json['stem']['feedback']
+                        self.assertEqual(feedback['latex'], text)
+                        self.assertIn('<math', feedback['html'])
+
+    def test_invalid_feedback_is_rejected_without_blocking_other_questions(self):
+        invalid = (
+            b'question=Empty\ntype=MCQ\nfeedback=  \nopt1=4\nopt2=3\n'
+            b'question=Duplicate\ntype=MR\nfeedback=First\nfeedback=Second\n'
+            b'opt1=1\nopt2=2\nanswer=opt1,opt2\n'
+            b'question=Empty fill\ntype=FILL\nfeedback=\nlabel1=x\nanswer=5\n'
+        ) + MCQ
+        self.login_as(self.admin)
+        browser = self.client.post('/question/api/upload-mixed', data={
+            'file': (io.BytesIO(invalid), 'questions.txt'),
+        })
+        job_id = self.submit(invalid).json['job_id']
+        api_results = [self.advance(job_id, n).json['result'] for n in range(1, 5)]
+        for results in (browser.json['results'], api_results):
+            self.assertEqual([item['ok'] for item in results], [False, False, False, True])
+            self.assertIn('empty', results[0]['error'].lower())
+            self.assertIn('duplicate', results[1]['error'].lower())
+            self.assertIn('empty', results[2]['error'].lower())
+            self.assertNotIn('feedback', db.session.get(QBank, results[3]['id']).json['stem'])
+        self.assertEqual(QBank.query.count(), 2)
+
+    def test_fill_feedback_survives_editor_and_quiz_sync(self):
+        self.login_as(self.admin)
+        response = self.client.post('/question/api/upload-mixed', data={
+            'file': (io.BytesIO(WITH_FEEDBACK), 'questions.txt'),
+        })
+        question_id = response.json['results'][2]['id']
+        saved = db.session.get(QBank, question_id)
+        quiz = Quiz(title='Test', quiz_code='Q-1234', question_ids=str(question_id),
+                    questions_json=[saved.json])
+        db.session.add(quiz)
+        db.session.commit()
+        question = self.client.get(f'/question/api/display/{question_id}').json['question']
+        question['stem']['feedback'] = {'latex': 'Updated: $2+3=5$.'}
+        edited = self.client.post('/question/api/save', json={
+            'id': question_id, 'type': 'fill', 'question': question,
+            'topic': '', 'subtopic': '', 'level': '',
+        })
+        self.assertTrue(edited.json['ok'], edited.json)
+        synced = self.client.post('/quiz/api/resync-quizzes')
+        self.assertTrue(synced.json['ok'], synced.json)
+        feedback = db.session.get(Quiz, quiz.id).questions_json[0]['stem']['feedback']
+        self.assertEqual(feedback['latex'], 'Updated: $2+3=5$.')
+        self.assertIn('<math', feedback['html'])
 
     def test_screen_uploads_same_zip_with_images_and_metadata(self):
         self.login_as(self.admin)

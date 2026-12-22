@@ -272,7 +272,9 @@ def process_question(job_id, number):
         if paused:
             return paused
 
-        result = process_mixed_blocks([_parse_mixed_upload(job.content)[number - 1]], commit=False)[0]
+        result = process_mixed_blocks(
+            [_parse_mixed_upload(job.content)[number - 1]], commit=False, archive_input=bool(job.archive),
+        )[0]
         result['n'] = number
         if result['ok']:
             reference = image_references(job.content)[number - 1]

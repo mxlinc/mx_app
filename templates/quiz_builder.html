@@ -622,6 +622,7 @@
                         <option value="mr">MR (Multiple Response)</option>
                         <option value="fill">FILL (Fill in the Blank)</option>
                         <option value="ohs">OHS (One HotSpot)</option>
+                        <option value="mhs">MHS (Multi Hotspot)</option>
                         <option value="feval">FEVAL (Fill with Eval)</option>
                         <option value="algebra">Algebra (Expression)</option>
                     </select>
@@ -767,6 +768,8 @@
                         <i class="fas fa-redo"></i> Clear HotSpot
                     </button>
                 </div>
+
+                {% include '_mhs_builder_fields.html' %}
 
                 <!-- FEVAL (Fill with Evaluation) Section -->
                 <div id="feval-section" class="form-section" style="display: none;">

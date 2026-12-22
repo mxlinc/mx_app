@@ -1,12 +1,54 @@
 # Sequential question uploads
 
 The question-generation client can submit mixed MCQ/MR/FILL questions as a text
-file or a ZIP with images, without a browser. Submission creates a durable job,
+file or a ZIP with images, without a browser. MHS is supported for ZIP
+uploads; see [the MHS specification](MHS_QUESTION_SPEC.md). Submission creates a durable job,
 then the client stays running and requests one question at a time. Admins can
 inspect the job and individual results on the **Question Upload Jobs** dashboard
 page. OHS is not supported. The onscreen bulk upload also accepts the same ZIP
 format, processing it immediately and applying the metadata entered on screen.
 Its existing MCQ-only, Fill-only, and mixed text formats remain available.
+
+## Worked-solution feedback
+
+MCQ, MR, FILL and MHS support one optional question-level `feedback=` field
+in mixed uploads. The value is a brief worked solution in text and LaTeX, on
+one physical line; mathematical expressions use the existing `$...$` or
+`$$...$$` delimiters. Authors should provide a solution for every newly
+generated question, but the field remains optional so existing questions and
+uploads continue to work. MHS rules and examples are in
+[its specification](MHS_QUESTION_SPEC.md).
+
+```text
+question=Solve $2x+3=7$.
+type=MCQ
+feedback=Subtract $3$: $2x=4$. Divide by $2$: $x=2$.
+opt1=$2$
+opt2=$5$
+
+question=Calculate.
+type=FILL
+feedback=Adding $2$ and $3$ gives $5$.
+label1=$2+3=$
+answer=5
+```
+
+- On an incorrect submission, show the question's worked solution after
+  grading; do not show it before submission or after a correct submission.
+  For FILL, show it once if any blank is incorrect. Keep existing answer
+  indicators, scoring, locking and navigation unchanged.
+- Both mixed browser uploads and the sequential upload API accept the field
+  for text and ZIP files where the question type is supported. It uses the
+  existing editor and `stem.feedback` LaTeX/HTML representation; no new
+  table is needed. Edits use the existing quiz sync process.
+- A supplied empty or duplicate feedback field produces a per-question
+  validation error. Like answers, feedback in browser question data is
+  inspectable before submission; visual hiding is not secrecy.
+- Feedback uses the existing question HTML renderer and must come from trusted
+  authors. Do not include raw HTML in feedback.
+
+The separate legacy MCQ-only and Fill-only browser upload formats do not
+accept this field; use Mixed mode. OHS behavior is unchanged.
 
 ## Deployment
 
@@ -16,7 +58,7 @@ Its existing MCQ-only, Fill-only, and mixed text formats remain available.
    before deployment; replace `prod` and the `ix_prod_` index prefixes if it
    uses another schema. For both existing and new databases, also run
    [the ZIP migration](../migrations/question_upload_job_archive.sql), adjusting
-   the schema as needed. Deploy only after both migrations are applied.
+   the schema as needed. MHS requires no additional migration.
 2. Deploy the application and its dependencies. Ensure `SECRET_KEY` is a strong,
    private value, HTTPS is enabled, and `QIMAGE_PATH` is writable, durable and
    shared by the web instances that process and serve images. The existing
@@ -45,10 +87,13 @@ fields are accepted; mixed upload is used and the metadata fields are empty.
 
 ### Question file format
 
-Each question starts with `question=` and has a `type=MCQ`, `type=MR`, or
-`type=FILL` line before its type-specific fields. Each field must be on one
+Each question starts with `question=` and has a `type=MCQ`, `type=MR`,
+`type=FILL`, or `type=MHS` line before its type-specific fields. MHS requires a
+ZIP and follows [its field rules and examples](MHS_QUESTION_SPEC.md#4-upload-format).
+Each field must be on one
 physical line; blank lines between questions are optional. The first `=` on a
-line separates the field name from its value. Unknown field names are ignored.
+line separates the field name from its value. Unknown field names are ignored
+for MCQ/MR/FILL; MHS rejects unknown and duplicate fields.
 Values can contain LaTeX; see [LaTeX authoring guidelines](LATEX_AUTHORING_GUIDELINES.md).
 Those general guidelines include multiline examples, which must be adapted to
 single-line fields for this upload format.
@@ -114,9 +159,9 @@ answer=5
 * `questions.txt` must be UTF-8 and at most 1 MiB. Question syntax and answer
   rules are the same as the existing mixed text upload (`opt1` is the MCQ
   correct answer; MR uses `answer=opt1,opt2`; FILL uses `label#=`/`answer=`).
-* Images are optional; questions without an `image=` line need no image.
+* Images are optional for MCQ/MR/FILL; MHS requires an image.
   Multiple questions may reference the same image. At most one image can be
-  attached to each question. Alt text is currently saved as an empty string.
+  attached to each question. MHS requires `image_alt`; other types save empty alt text.
 * Image paths are case-sensitive and must match archive entries exactly. Use
   `images/<filename>` with no nested directories. Filenames must start with an
   ASCII letter, digit, `_`, or `-`; the remaining name may also contain `.`.
