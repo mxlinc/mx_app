@@ -583,6 +583,7 @@ class TemplateHandlerMHS extends TemplateHandler {
         super(container, question, readOnly);
         this.points = [];
         this.cursor = {x: 0.5, y: 0.5};
+        this.keyboardCursor = false;
         this.locked = false;
         this.ready = false;
         this.correctHotspots = [];
@@ -592,12 +593,19 @@ class TemplateHandlerMHS extends TemplateHandler {
 
     select(point) {
         if (this.locked || !this.ready) return;
-        if (this.question.mode === 'single') this.points = [point];
+        const bounds = this.svg.getBoundingClientRect();
+        const existing = this.points.findIndex(selected =>
+            Math.hypot((selected.x - point.x) * bounds.width,
+                (selected.y - point.y) * bounds.height) <= 16);
+        if (existing >= 0) this.points.splice(existing, 1);
+        else if (this.question.mode === 'single') this.points = [point];
         else if (this.points.length < 5) this.points.push(point);
         else {
             this.container.querySelector('.mhs-status').textContent = 'Remove a selection before adding another.';
             return;
         }
+        this.container.querySelector('.mhs-status').textContent =
+            `${this.points.length} location${this.points.length === 1 ? '' : 's'} selected.`;
         this.draw();
     }
 
@@ -606,7 +614,7 @@ class TemplateHandlerMHS extends TemplateHandler {
         this.image = this.container.querySelector('.mhs-image');
         const status = this.container.querySelector('.mhs-status');
         this.container.addEventListener('keydown', event => {
-            if (event.key === 'Enter' && event.target.closest('.mhs-overlay, .mhs-selections, .mhs-region-buttons')) {
+            if (event.key === 'Enter' && event.target.closest('.mhs-overlay, .mhs-marker')) {
                 event.stopPropagation();
             }
         });
@@ -621,7 +629,20 @@ class TemplateHandlerMHS extends TemplateHandler {
             status.textContent = 'Unable to load the image. Please try again later.';
         });
         if (this.image.complete) loaded();
+        this.svg.addEventListener('pointerdown', () => {
+            this.keyboardCursor = false;
+            this.draw();
+        });
+        this.svg.addEventListener('focus', () => {
+            this.keyboardCursor = this.svg.matches(':focus-visible');
+            this.drawCursor();
+        });
+        this.svg.addEventListener('blur', () => {
+            this.keyboardCursor = false;
+            this.drawCursor();
+        });
         this.svg.addEventListener('click', event => {
+            this.keyboardCursor = false;
             const rect = this.svg.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
             this.select({
@@ -636,6 +657,7 @@ class TemplateHandlerMHS extends TemplateHandler {
                 ArrowUp: [0, -step], ArrowDown: [0, step]}[event.key];
             if (delta) {
                 event.preventDefault();
+                this.keyboardCursor = true;
                 this.cursor.x = Math.max(0, Math.min(1, this.cursor.x + delta[0]));
                 this.cursor.y = Math.max(0, Math.min(1, this.cursor.y + delta[1]));
                 status.textContent = `Cursor ${Math.round(this.cursor.x * 100)}%, ${Math.round(this.cursor.y * 100)}%`;
@@ -666,68 +688,42 @@ class TemplateHandlerMHS extends TemplateHandler {
         if (this.question.visibility === 'visible')
             (this.question.hotspots || []).forEach(hotspot => rect(hotspot, 'region'));
         this.correctHotspots.forEach(hotspot => rect(hotspot, 'correct'));
-        this.points.forEach((point, index) => {
-            const circle = document.createElementNS(ns, 'circle');
-            circle.setAttribute('cx', point.x * 1000);
-            circle.setAttribute('cy', point.y * 1000);
-            circle.setAttribute('r', '15');
-            circle.setAttribute('fill', '#145c8a');
-            circle.setAttribute('stroke', 'white');
-            circle.setAttribute('stroke-width', '5');
-            circle.style.pointerEvents = 'none';
-            this.svg.appendChild(circle);
-            const label = document.createElementNS(ns, 'text');
-            label.setAttribute('x', point.x * 1000);
-            label.setAttribute('y', point.y * 1000 + 5);
-            label.setAttribute('text-anchor', 'middle');
-            label.setAttribute('fill', 'white');
-            label.setAttribute('font-size', '18');
-            label.style.pointerEvents = 'none';
-            label.textContent = String(index + 1);
-            this.svg.appendChild(label);
-        });
-        if (!this.locked && this.svg === document.activeElement) {
-            const cursor = document.createElementNS(ns, 'circle');
-            cursor.setAttribute('cx', this.cursor.x * 1000);
-            cursor.setAttribute('cy', this.cursor.y * 1000);
-            cursor.setAttribute('r', '22');
-            cursor.setAttribute('fill', 'none');
-            cursor.setAttribute('stroke', '#e65c00');
-            cursor.setAttribute('stroke-width', '5');
-            cursor.style.pointerEvents = 'none';
-            this.svg.appendChild(cursor);
-        }
-        const selections = this.container.querySelector('.mhs-selections');
-        selections.replaceChildren();
-        this.points.forEach((point, index) => {
+        const markers = this.container.querySelector('.mhs-markers');
+        markers.replaceChildren();
+        const position = (element, point) => {
+            element.style.left = `${point.x * 100}%`;
+            element.style.top = `${point.y * 100}%`;
+            markers.appendChild(element);
+        };
+        this.points.forEach(point => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.textContent = `Remove selection ${index + 1}`;
+            button.className = 'mhs-marker';
+            button.setAttribute('aria-label',
+                `Remove selection at ${Math.round(point.x * 100)}%, ${Math.round(point.y * 100)}%`);
             button.disabled = this.locked;
-            button.addEventListener('click', () => { this.points.splice(index, 1); this.draw(); });
-            selections.appendChild(button);
-        });
-        if (this.question.mode === 'all' && this.points.length > 0) {
-            const clear = document.createElement('button');
-            clear.type = 'button';
-            clear.textContent = 'Clear selections';
-            clear.disabled = this.locked;
-            clear.addEventListener('click', () => { this.points = []; this.draw(); });
-            selections.appendChild(clear);
-        }
-        const regions = this.container.querySelector('.mhs-region-buttons');
-        regions.replaceChildren();
-        if (this.question.visibility === 'visible') {
-            (this.question.hotspots || []).forEach((hotspot, index) => {
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.textContent = `Select region ${index + 1}`;
-                button.disabled = this.locked || !this.ready;
-                button.addEventListener('click', () => this.select({
-                    x: hotspot.x + hotspot.width / 2, y: hotspot.y + hotspot.height / 2,
-                }));
-                regions.appendChild(button);
+            button.addEventListener('click', event => {
+                event.stopPropagation();
+                this.cursor = {...point};
+                this.svg.focus();
+                this.keyboardCursor = event.detail === 0;
+                this.select(point);
             });
+            position(button, point);
+        });
+        this.drawCursor();
+    }
+
+    drawCursor() {
+        const markers = this.container.querySelector('.mhs-markers');
+        markers.querySelector('.mhs-keyboard-cursor')?.remove();
+        if (!this.locked && this.keyboardCursor && this.svg === document.activeElement) {
+            const cursor = document.createElement('div');
+            cursor.className = 'mhs-keyboard-cursor';
+            cursor.setAttribute('aria-hidden', 'true');
+            cursor.style.left = `${this.cursor.x * 100}%`;
+            cursor.style.top = `${this.cursor.y * 100}%`;
+            markers.appendChild(cursor);
         }
     }
 

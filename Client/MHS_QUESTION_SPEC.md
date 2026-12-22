@@ -21,11 +21,14 @@ remain unchanged.
   space is incorrect. At least one selection is required.
 - Hotspot outlines are `visible` or `hidden`, configured per question. Visible
   outlines show *all* hotspots identically, not just correct ones. Hidden mode
-  shows none. Selections themselves are always visible as numbered markers.
+  shows none. Selections are unnumbered circular dark metallic-blue markers
+  with a glowing rim; they stay circular on any image aspect ratio.
 - In `single` mode a new selection replaces the previous one. In `all` mode
-  students can place up to five markers, remove individual markers, and clear
-  all before submission. A click outside every hotspot still places a marker
-  and counts as an incorrect selection.
+  students can place up to five markers. Click anywhere on the image to select,
+  or click an existing marker again to remove it before submission, including
+  when five markers are already selected. There are no separate region,
+  removal or clear-all buttons. A click outside every hotspot still places a
+  marker and counts as an incorrect selection.
 - On Submit, immediately lock the selected answer so it cannot be changed.
   Show correct/incorrect feedback and save the answer. On an incorrect
   answer, highlight all correct hotspots and display the author's optional
@@ -97,9 +100,10 @@ hotspot geometry and feedback are present in page data and can be inspected;
   the viewport, to fractions of the image. Keep the image, outlines and
   markers aligned after load, resize, orientation changes and scrolling.
   Disable selection until the image is loaded; show a useful error if it fails.
-- Support mouse, touch and keyboard. Visible regions must be keyboard
-  selectable without conveying correctness. For hidden mode provide a
-  keyboard-movable image cursor and accessible marker removal. Provide
+- Support mouse, touch and keyboard. Use arrow keys to move the image cursor
+  and Enter or Space to toggle a selection in either visibility mode. Show
+  the cursor only during keyboard navigation, not after pointer clicks.
+  Markers are keyboard-focusable for removal with Enter or Space. Provide
   instructions, focus indication and non-color-only feedback.
 - The browser grades the selected fractional image points using the question
   loaded on the page, then records the result in `quiz_execution` through the

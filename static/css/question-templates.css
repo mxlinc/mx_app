@@ -364,6 +364,54 @@
     box-shadow: 0 0 0 3px rgba(76, 81, 191, 0.12);
 }
 
+.mhs-overlay {
+    cursor: crosshair;
+}
+
+.mhs-markers {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.template-mhs .mhs-marker,
+.mhs-keyboard-cursor {
+    position: absolute;
+    box-sizing: border-box;
+    width: 32px;
+    height: 32px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+}
+
+.template-mhs .mhs-marker {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    border: 2px solid #a5edff;
+    background: radial-gradient(circle at 32% 25%, #5a93b7 0%, #174669 35%, #081c36 75%);
+    box-shadow: 0 0 0 2px rgba(27, 139, 209, .65), 0 0 12px #5edcff,
+        inset 0 2px 3px rgba(255, 255, 255, .5), inset 0 -3px 5px #030e20;
+    pointer-events: auto;
+    cursor: pointer;
+    opacity: 1;
+}
+
+.template-mhs .mhs-marker:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 5px;
+}
+
+.template-mhs .mhs-marker:disabled {
+    cursor: default;
+}
+
+.mhs-keyboard-cursor {
+    border: 2px dashed #fff;
+    box-shadow: 0 0 0 2px #145c8a;
+}
+
 /* ===== ERROR STATE ===== */
 .template-error {
     padding: 16px;
