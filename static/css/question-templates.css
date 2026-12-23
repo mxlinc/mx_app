@@ -368,6 +368,26 @@
     cursor: crosshair;
 }
 
+.template-mhs .mhs-image-container {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    line-height: 0;
+}
+
+.template-mhs .mhs-image {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+.template-mhs .mhs-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
 .mhs-markers {
     position: absolute;
     inset: 0;

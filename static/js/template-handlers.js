@@ -593,7 +593,8 @@ class TemplateHandlerMHS extends TemplateHandler {
 
     select(point) {
         if (this.locked || !this.ready) return;
-        const bounds = this.svg.getBoundingClientRect();
+        const geometry = this.image || this.svg;
+        const bounds = geometry ? geometry.getBoundingClientRect() : {width: 1, height: 1};
         const existing = this.points.findIndex(selected =>
             Math.hypot((selected.x - point.x) * bounds.width,
                 (selected.y - point.y) * bounds.height) <= 16);
@@ -643,7 +644,7 @@ class TemplateHandlerMHS extends TemplateHandler {
         });
         this.svg.addEventListener('click', event => {
             this.keyboardCursor = false;
-            const rect = this.svg.getBoundingClientRect();
+            const rect = this.image.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
             this.select({
                 x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),

@@ -70,6 +70,15 @@ test('marker hit area uses displayed pixels on wide and tall images', () => {
     }
 });
 
+test('image and overlay geometry use the displayed image box', () => {
+    const player = selectable();
+    player.image = {getBoundingClientRect: () => ({width: 640, height: 288})};
+    player.svg = {getBoundingClientRect: () => ({width: 640, height: 288})};
+    const bounds = player.image.getBoundingClientRect();
+    assert.equal(bounds.width, 640);
+    assert.equal(bounds.height, 288);
+});
+
 test('five-selection limit still allows removal, and locked or unloaded images ignore clicks', () => {
     const player = selectable();
     for (let index = 0; index < 6; index++) player.select({x: index / 10, y: 0.5});

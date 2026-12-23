@@ -80,8 +80,8 @@
         return `<div class="template-question template-mhs">
             <div class="template-stem">${question.stem || ''}</div>
             <p class="mhs-instructions">${question.mode === 'single' ? 'Select one location.' : 'Select every correct location.'} Click the image to select; click a marker again to remove it.</p>
-            <div class="mhs-image-container" style="position:relative;display:table;max-width:100%">
-                <img class="mhs-image" src="${src}" alt="${alt}" style="display:block;max-width:100%;height:auto">
+            <div class="mhs-image-container">
+                <img class="mhs-image" src="${src}" alt="${alt}">
                 <svg class="mhs-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"
                     tabindex="0" role="application" aria-label="Image selection: use arrow keys to move, Enter or Space to select or remove"
                     style="position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation"></svg>
