@@ -3,6 +3,7 @@
 import copy
 import logging
 import math
+import re
 
 from flask import render_template, request, jsonify, send_file, redirect, url_for
 from flask_login import login_required
@@ -1439,6 +1440,13 @@ def _parse_mixed_upload(text):
             current['correct_ids'] = [s.strip() for s in value.split(',') if s.strip()]
         elif key.startswith('label') and current.get('type') == 'FILL':
             current.setdefault('blanks', []).append({'label': value, 'answer_raw': ''})
+        elif key == 'response_type' and current.get('type') == 'FILL':
+            if not current.get('blanks'):
+                current.setdefault('fill_errors', []).append('response_type must follow a label.')
+            elif 'response_type' in current['blanks'][-1]:
+                current.setdefault('fill_errors', []).append('Duplicate response_type for a blank.')
+            else:
+                current['blanks'][-1]['response_type'] = value
         elif key == 'answer' and current.get('type') == 'FILL':
             if current.get('blanks'):
                 current['blanks'][-1]['answer_raw'] = value
@@ -1448,7 +1456,7 @@ def _parse_mixed_upload(text):
     return blocks
 
 
-def _parse_fill_answer(raw):
+def _parse_fill_answer(raw, response_type=None):
     """Strip outer $…$ and parse a FILL answer.
     Tries float first (numeric); falls back to text type.
     Returns (response_type, value, None) or (None, None, error_str).
@@ -1460,6 +1468,20 @@ def _parse_fill_answer(raw):
         stripped = stripped[1:-1].strip()
     if not stripped:
         return None, None, "answer is empty"
+    if response_type is not None:
+        if response_type not in ('fraction', 'simplest_fraction'):
+            return None, None, "response_type must be fraction or simplest_fraction"
+        match = re.fullmatch(r'(-?\d+)\s*/\s*(\d+)', stripped)
+        if not match or int(match.group(2)) == 0:
+            return None, None, "fraction answer must be a/b with a positive denominator"
+        numerator, denominator = int(match.group(1)), int(match.group(2))
+        if response_type == 'simplest_fraction':
+            divisor = math.gcd(numerator, denominator)
+            numerator //= divisor
+            denominator //= divisor
+        return response_type, {
+            'numerator': numerator, 'denominator': denominator
+        }, None
     try:
         value = float(stripped)
         if not math.isfinite(value):
@@ -1601,6 +1623,10 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True, a
 
             elif q_type == 'FILL':
                 blanks = block.get('blanks', [])
+                if block.get('fill_errors'):
+                    results.append({'n': n, 'ok': False, 'preview': preview,
+                                    'error': '; '.join(block['fill_errors'])})
+                    continue
                 if not blanks:
                     results.append({'n': n, 'ok': False, 'preview': preview,
                                     'error': 'No label#= lines found — skipped'})
@@ -1611,7 +1637,8 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True, a
                 parse_error    = None
                 for i, blank in enumerate(blanks):
                     blank_id = f'blank{i + 1}'
-                    resp_type, val, err = _parse_fill_answer(blank['answer_raw'])
+                    resp_type, val, err = _parse_fill_answer(
+                        blank['answer_raw'], blank.get('response_type'))
                     if err:
                         parse_error = f"Blank {i + 1}: {err}"
                         break
@@ -1626,11 +1653,17 @@ def process_mixed_blocks(blocks, topic='', subtopic='', level='', commit=True, a
                             'response_type':   'numeric',
                             'accepted_numeric': [val],
                         })
-                    else:
+                    elif resp_type == 'text':
                         answer_correct.append({
                             'blank_id':      blank_id,
                             'response_type': 'text',
                             'accepted_text': [val],
+                        })
+                    else:
+                        answer_correct.append({
+                            'blank_id': blank_id,
+                            'response_type': resp_type,
+                            'accepted_fraction': [val],
                         })
 
                 if parse_error:

@@ -80,7 +80,7 @@ single question. Measure student latency on the deployed infrastructure.
 ## API
 
 `GET /api/question-upload-capabilities` requires the same bearer token and
-returns `{"version":1,"owner_id":123,"zip":true,"feedback_types":["MCQ","MR","FILL","MHS"]}`.
+returns `{"version":1,"owner_id":123,"zip":true,"feedback_types":["MCQ","MR","FILL","MHS"],"fill_response_types":["fraction","simplest_fraction"]}`.
 `owner_id` is the authenticated administrator's ID and lets a client detect a
 change of job owner before retrying an uncertain submission.
 Clients that require worked solutions should check this before submitting;
@@ -134,6 +134,17 @@ number; a nonempty nonnumeric answer is stored as text. Non-finite numeric
 values such as `nan` and `inf` are rejected. Dollar signs surrounding an entire
 FILL answer are stripped before parsing. Each question can independently succeed
 or fail validation.
+
+For a fraction response, place `response_type=fraction` (or
+`response_type=simplest_fraction`) after its `label#=` and before the next
+label, and provide `answer=a/b` with an integer numerator and positive integer
+denominator. `fraction` accepts equivalent fractions; `simplest_fraction`
+requires simplest form and stores the supplied answer in lowest terms, even
+when the supplied answer is not reduced. Without `response_type`, existing
+numeric/text inference is unchanged, so a plain `a/b` answer remains text. Clients must
+check `fill_response_types` before submitting such a file: older servers ignore
+the field and would silently save the fraction as text. This applies to
+browser uploads too; deploy the updated service before using the field.
 
 ### ZIP client format
 

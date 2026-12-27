@@ -93,6 +93,7 @@ def upload_capabilities():
         'owner_id': user.id,
         'zip': True,
         'feedback_types': ['MCQ', 'MR', 'FILL', 'MHS'],
+        'fill_response_types': ['fraction', 'simplest_fraction'],
     })
 
 

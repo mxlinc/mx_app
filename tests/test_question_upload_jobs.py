@@ -130,6 +130,7 @@ class QuestionUploadJobsTests(unittest.TestCase):
         self.assertEqual(response.json, {
             'version': 1, 'owner_id': self.admin.id, 'zip': True,
             'feedback_types': ['MCQ', 'MR', 'FILL', 'MHS'],
+            'fill_response_types': ['fraction', 'simplest_fraction'],
         })
 
     def test_submit_replay_and_conflicting_content(self):
@@ -600,6 +601,55 @@ class QuestionUploadJobsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('finite', response.json['result']['error'])
         self.assertEqual(QBank.query.count(), 0)
+
+    def test_explicit_fraction_and_legacy_text_answers(self):
+        content = (b'question=Solve\ntype=FILL\nlabel1=x\nresponse_type=fraction\nanswer=-2/3\n'
+                   b'label2=y\nanswer=2/3\n')
+        job_id = self.submit(content=content).json['job_id']
+        result = self.advance(job_id, 1).json['result']
+        self.assertTrue(result['ok'], result)
+        question = db.session.get(QBank, result['id']).json
+        self.assertEqual(question['input']['blanks'][0]['response_type'], 'fraction')
+        self.assertEqual(question['answer']['correct'][0]['accepted_fraction'],
+                         [{'numerator': -2, 'denominator': 3}])
+        self.assertEqual(question['answer']['correct'][1]['response_type'], 'text')
+        self.assertEqual(question['answer']['correct'][1]['accepted_text'], ['2/3'])
+
+    def test_invalid_fraction_response_is_not_saved(self):
+        for extra in (
+            b'response_type=fraction\nanswer=1/0\n',
+            b'response_type=fraction\nanswer=abc\n',
+            b'response_type=numeric\nanswer=2\n',
+            b'response_type=fraction\nresponse_type=fraction\nanswer=1/2\n',
+        ):
+            with self.subTest(extra=extra):
+                content = b'question=Solve\ntype=FILL\nlabel1=x\n' + extra
+                job_id = self.submit(content=content).json['job_id']
+                result = self.advance(job_id, 1).json['result']
+                self.assertFalse(result['ok'], result)
+        self.assertEqual(QBank.query.count(), 0)
+
+    def test_simplest_fraction_answers_are_saved_in_lowest_terms(self):
+        content = (
+            b'question=Solve\ntype=FILL\n'
+            b'label1=x\nresponse_type=simplest_fraction\nanswer=-2/4\n'
+            b'label2=y\nresponse_type=simplest_fraction\nanswer=0/6\n'
+            b'label3=z\nresponse_type=simplest_fraction\nanswer=8/4\n'
+            b'label4=w\nresponse_type=fraction\nanswer=2/4\n'
+        )
+        job_id = self.submit(content=content).json['job_id']
+        result = self.advance(job_id, 1).json['result']
+        self.assertTrue(result['ok'], result)
+        correct = db.session.get(QBank, result['id']).json['answer']['correct']
+        self.assertEqual(
+            [entry['accepted_fraction'][0] for entry in correct],
+            [
+                {'numerator': -1, 'denominator': 2},
+                {'numerator': 0, 'denominator': 1},
+                {'numerator': 2, 'denominator': 1},
+                {'numerator': 2, 'denominator': 4},
+            ],
+        )
 
     def test_validation_rollback_reacquires_processing_lock(self):
         from qb.upload_jobs import _rate_limited
