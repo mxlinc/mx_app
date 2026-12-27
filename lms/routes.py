@@ -2222,6 +2222,8 @@ def unit_finetune_work():
 
     # ── Build parked_units response ───────────────────────────────────────
     parked_units_result = []
+    completed_quiz_codes = {row.item_code for row in all_rows
+                            if row.item_code.startswith('Q-') and row.status == 'done'}
     for pr in sorted(parked_rows, key=lambda x: x.parked_at or datetime.min):
         meta = parked_unit_meta.get(pr.unit_id)
         au_name = meta.au_name if meta else f'Unit {pr.unit_id}'
@@ -2229,12 +2231,16 @@ def unit_finetune_work():
         quiz_wl = [r for r in unit_wl_rows if r.item_code.startswith('Q-')]
         done_count   = sum(1 for r in quiz_wl if r.status == 'done')
         future_count = sum(1 for r in quiz_wl if r.status == 'future')
+        quiz_codes = {code for code in content_codes_by_unit_id.get(pr.unit_id, set())
+                      if code.startswith('Q-')}
         parked_units_result.append({
             'unit_id':      pr.unit_id,
             'au_name':      au_name,
             'parked_at':    pr.parked_at.strftime('%Y-%m-%d') if pr.parked_at else None,
             'done_count':   done_count,
             'future_count': future_count,
+            'quiz_done_count': len(quiz_codes & completed_quiz_codes),
+            'quiz_total_count': len(quiz_codes),
             'is_hidden':    pr.is_hidden,
         })
 

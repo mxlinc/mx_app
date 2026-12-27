@@ -160,6 +160,30 @@ class FineTuneUnitRepairTests(unittest.TestCase):
             f'/unit/api/finetune-work?student_id={self.student.id}'
         ).json['parked_units'][0]['is_hidden'])
 
+    def test_parked_quiz_progress_uses_unit_contents_and_student_completions(self):
+        self.target.au_content = ' Q-001 |Q-002|Q-003|Q-001|V-1|GP-1'
+        self.source.au_content = ''
+        self.db_add(
+            ParkedUnit(student_id=self.student.id, unit_id=self.target.au_id),
+            ParkedUnit(student_id=self.student.id, unit_id=self.source.au_id, is_hidden=True),
+        )
+        self.assignment(au_name=self.target.au_name, item_code='Q-001')
+        self.assignment(au_name=self.source.au_name, item_code='Q-002')
+        self.assignment(au_name=self.target.au_name, item_code='Q-REMOVED')
+        self.db_add(MyWorkList(
+            user=self.student.username, user_id=self.student.id, au_name=self.target.au_name,
+            item_code='Q-003', status='future',
+        ))
+
+        response = self.client.get(f'/unit/api/finetune-work?student_id={self.student.id}')
+
+        self.assertEqual(response.status_code, 200)
+        parked = {unit['unit_id']: unit for unit in response.json['parked_units']}
+        self.assertEqual((parked[self.target.au_id]['quiz_done_count'],
+                          parked[self.target.au_id]['quiz_total_count']), (2, 3))
+        self.assertEqual((parked[self.source.au_id]['quiz_done_count'],
+                          parked[self.source.au_id]['quiz_total_count']), (0, 0))
+
     def test_visibility_requires_parked_unit_boolean_and_admin(self):
         payload = {'student_id': self.student.id, 'unit_id': self.target.au_id, 'hidden': True}
         self.assertEqual(self.client.post('/unit/api/parked-visibility', json=payload).status_code, 404)

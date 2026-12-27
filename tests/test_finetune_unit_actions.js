@@ -153,23 +153,71 @@ test('a late preview cannot sync a previously selected student', async () => {
   assert.equal(requests.length, 1);
 });
 
-test('refresh restores collapsed units and keeps the scroll position', async () => {
+test('refresh preserves open and collapsed units and opens newly activated units', async () => {
   const {context, elements, scrolls} = fixture(() => ({ok: true, units: [], parked_units: []}));
-  const body = {style: {}};
-  const section = {
-    dataset: {unitKey: 'id:7'},
-    classList: {toggle(name, value) { section.collapsed = value; }},
-    querySelector(selector) {
-      if (selector === '.unit-body') return body;
-      return {closest() { return section; }};
-    },
+  const sections = ['id:7', 'id:8', 'id:9'].map(key => {
+    const body = {style: {display: 'none'}};
+    const section = {
+      dataset: {unitKey: key}, body,
+      classList: {toggle(name, value) { section.collapsed = value; }},
+      querySelector(selector) {
+        if (selector === '.unit-body') return body;
+        return {closest() { return section; }};
+      },
+    };
+    return section;
+  });
+  let allQueries = 0;
+  elements['work-area'].querySelectorAll = selector => {
+    if (selector === '.unit-section:not(.is-collapsed)') return [{dataset: {unitKey: 'id:7'}}];
+    if (selector === '.unit-section') {
+      allQueries++;
+      return allQueries === 1 ? sections.slice(0, 2) : sections;
+    }
+    return [];
   };
-  elements['work-area'].querySelectorAll = selector => selector === '.unit-section.is-collapsed'
-    ? [{dataset: {unitKey: 'id:7'}}] : [section];
   await context.loadWorkList(42, true);
-  assert.equal(section.collapsed, true);
-  assert.equal(body.style.display, 'none');
+  assert.equal(sections[0].body.style.display, '');
+  assert.equal(sections[1].body.style.display, 'none');
+  assert.equal(sections[2].body.style.display, '');
   assert.deepEqual(scrolls, [[2, 400]]);
+});
+
+test('active units start collapsed and count only future quizzes', () => {
+  const {context, elements} = fixture(() => ({}));
+  context.renderWorkArea({units: [{
+    au_id: 7, au_name: 'Fractions', items: [
+      {id: 1, item_code: 'Q-1', type: 'quiz', status: 'future'},
+      {id: 2, item_code: 'Q-2', type: 'quiz', status: 'done'},
+      {id: 3, item_code: 'V-1', type: 'video', status: 'future'},
+      {id: 4, item_code: 'GP-1', type: 'gp', status: 'future'},
+    ],
+  }], parked_units: []});
+  const html = elements['work-area'].innerHTML;
+  assert.match(html, /class="unit-section is-collapsed"/);
+  assert.match(html, /class="unit-body" style="display:none"/);
+  assert.match(html, /class="future-quiz-count"[^>]*>1 Future<\/span>/);
+});
+
+test('changing quiz status updates the future count without including other items', async () => {
+  const {context, document} = fixture(() => ({ok: true}));
+  const badge = {};
+  const rows = [
+    {dataset: {status: 'future', itemType: 'quiz'}},
+    {dataset: {status: 'assigned', itemType: 'quiz'}},
+    {dataset: {status: 'future', itemType: 'video'}},
+  ];
+  const section = {
+    querySelector(selector) { return selector === '.future-quiz-count' ? badge : null; },
+    querySelectorAll() { return rows.filter(row => row.dataset.itemType === 'quiz' && row.dataset.status === 'future'); },
+  };
+  rows[0].closest = () => section;
+  rows[0].querySelector = () => null;
+  document.querySelector = () => rows[0];
+  await context.setStatus(1, 'assigned', {});
+  assert.equal(badge.textContent, '0 Future');
+  await context.setStatus(1, 'future', {});
+  assert.equal(badge.textContent, '1 Future');
 });
 
 test('refresh failure keeps the old work visible and reports the error', async () => {
@@ -202,6 +250,19 @@ test('parked units appear above work in a four-column grid with click-to-activat
   assert.match(html, /onclick="activateParked\(7, this\)"/);
   assert.match(html, /onclick="setParkedVisibility\(7, true, this\)"/);
   assert.doesNotMatch(html, />Activate<\/button>/);
+});
+
+test('visible and hidden parked units show accessible quiz progress', () => {
+  const {context, elements} = fixture(() => ({}));
+  context.renderWorkArea({units: [], parked_units: [
+    {unit_id: 7, au_name: 'Fractions', is_hidden: false, quiz_done_count: 2, quiz_total_count: 10},
+    {unit_id: 8, au_name: 'Decimals', is_hidden: true, quiz_done_count: 0, quiz_total_count: 3},
+  ]});
+  assert.match(elements['parked-area'].innerHTML, /\[2\/10\]/);
+  assert.match(elements['parked-area'].innerHTML, /2 of 10 quizzes done/);
+  context.toggleHiddenParked();
+  assert.match(elements['parked-area'].innerHTML, /\[0\/3\]/);
+  assert.match(elements['parked-area'].innerHTML, /0 of 3 quizzes done/);
 });
 
 test('Show All temporarily reveals hidden units and restores only the selected unit', async () => {

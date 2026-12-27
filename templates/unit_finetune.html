@@ -71,6 +71,7 @@
       white-space: nowrap;
     }
     .btn-park:hover { background: #7d4b8a; color: white; }
+    .future-quiz-count { color:var(--muted); font-size:0.72rem; white-space:nowrap; }
 
     /* ── Parked units section ── */
     .parked-section-label {
@@ -99,6 +100,7 @@
       color:var(--text); font-size:0.8rem; font-weight:600; text-align:left; cursor:pointer;
     }
     .parked-unit-button:hover { color:var(--blue); text-decoration:underline; }
+    .parked-quiz-count { color:var(--muted); font-size:0.65rem; white-space:nowrap; }
     .parked-hide {
       flex-shrink:0; border:0; padding:0.25rem 0.45rem; background:none;
       color:#8a4260; font-size:1rem; cursor:pointer;
@@ -391,7 +393,7 @@
       const aClass = item.status === 'assigned' ? 'btn-a-on' : 'btn-a-off';
 
       return `
-      <div class="work-row" data-row-id="${item.id}" data-status="${item.status}">
+      <div class="work-row" data-row-id="${item.id}" data-status="${item.status}" data-item-type="${escAttr(item.type)}">
         <button class="btn-st ${aClass}" title="Set Assigned"
                 onclick="setStatus(${item.id}, 'assigned', this)">A</button>
         <a class="item-code" ${linkAttrs}>${typeIcon}${item.item_code}</a>
@@ -421,13 +423,15 @@
         : '';
       const rows = visible.map(unit => {
         const name = escHtml(unit.au_name);
+        const progress = `<span class="parked-quiz-count">[${unit.quiz_done_count}/${unit.quiz_total_count}]</span>`;
+        const progressLabel = `${unit.quiz_done_count} of ${unit.quiz_total_count} quizzes done`;
         if (unit.is_hidden) {
           return `<div class="parked-row is-hidden-unit">
-            <button type="button" class="parked-unit-button" title="Restore ${escAttr(unit.au_name)} to parked units" aria-label="Restore ${escAttr(unit.au_name)} to parked units" onclick="setParkedVisibility(${unit.unit_id}, false, this)">${name} <small>(hidden)</small></button>
+            <button type="button" class="parked-unit-button" title="Restore ${escAttr(unit.au_name)} to parked units" aria-label="Restore ${escAttr(unit.au_name)} to parked units; ${progressLabel}" onclick="setParkedVisibility(${unit.unit_id}, false, this)">${name} ${progress} <small>(hidden)</small></button>
           </div>`;
         }
         return `<div class="parked-row">
-          <button type="button" class="parked-unit-button" title="Activate ${escAttr(unit.au_name)}" aria-label="Activate ${escAttr(unit.au_name)}" onclick="activateParked(${unit.unit_id}, this)">${name}</button>
+          <button type="button" class="parked-unit-button" title="Activate ${escAttr(unit.au_name)}" aria-label="Activate ${escAttr(unit.au_name)}; ${progressLabel}" onclick="activateParked(${unit.unit_id}, this)">${name} ${progress}</button>
           <button type="button" class="parked-hide" title="Hide ${escAttr(unit.au_name)} from this list" aria-label="Hide ${escAttr(unit.au_name)} from parked units" onclick="setParkedVisibility(${unit.unit_id}, true, this)">&#128465;</button>
         </div>`;
       }).join('');
@@ -493,18 +497,19 @@
 
       // ── Active units ─────────────────────────────────────────────────────
       html += units.map(unit => `
-        <div class="unit-section" data-au-id="${unit.au_id || ''}" data-unit-key="${escAttr(unit.au_id ? `id:${unit.au_id}` : `name:${unit.au_name}`)}">
+        <div class="unit-section is-collapsed" data-au-id="${unit.au_id || ''}" data-unit-key="${escAttr(unit.au_id ? `id:${unit.au_id}` : `name:${unit.au_name}`)}">
           <div class="unit-header" onclick="toggleUnit(this)">
             <span>${unit.au_name}</span>
             <span class="count-badge">${unit.items.length}</span>
             ${unit.au_id
               ? `<button class="btn-sync" onclick="syncUnit(event, this)" data-au-id="${unit.au_id}">&#x21bb; Sync</button><span class="sync-msg"></span>
-                 <button class="btn-park" onclick="parkUnit(event, this)" data-au-id="${unit.au_id}" data-au-name="${escAttr(unit.au_name)}">&#x1F17F; Park</button>`
+                 <button class="btn-park" onclick="parkUnit(event, this)" data-au-id="${unit.au_id}" data-au-name="${escAttr(unit.au_name)}">&#x1F17F; Park</button>
+                 <span class="future-quiz-count" title="Future quizzes available to assign">${unit.items.filter(item => item.type === 'quiz' && item.status === 'future').length} Future</span>`
               : `<span style="font-size:0.75rem;color:#c0392b;margin-left:6px;" title="Unit no longer exists in database">&#x26a0; Unit not found</span>`
             }
             <span class="unit-chevron">&#9660;</span>
           </div>
-          <div class="unit-body">
+          <div class="unit-body" style="display:none">
             ${unit.items.map(renderRow).join('')}
           </div>
         </div>`).join('');
@@ -526,14 +531,19 @@
           else workArea.innerHTML = `<div class="state-msg" style="color:#c0392b;">Error: ${escHtml(data.error || 'Unknown error')}</div>`;
           return false;
         }
-        const collapsed = preserveState
-          ? new Set(Array.from(workArea.querySelectorAll('.unit-section.is-collapsed'), section => section.dataset.unitKey))
+        const existing = preserveState
+          ? new Set(Array.from(workArea.querySelectorAll('.unit-section'), section => section.dataset.unitKey))
+          : new Set();
+        const expanded = preserveState
+          ? new Set(Array.from(workArea.querySelectorAll('.unit-section:not(.is-collapsed)'), section => section.dataset.unitKey))
           : new Set();
         const scrollX = window.scrollX, scrollY = window.scrollY;
         renderWorkArea(data);
         if (preserveState) {
           workArea.querySelectorAll('.unit-section').forEach(section => {
-            if (collapsed.has(section.dataset.unitKey)) toggleUnit(section.querySelector('.unit-header'));
+            if (!existing.has(section.dataset.unitKey) || expanded.has(section.dataset.unitKey)) {
+              toggleUnit(section.querySelector('.unit-header'));
+            }
           });
           window.scrollTo(scrollX, scrollY);
         }
@@ -657,6 +667,12 @@
         // Update row DOM
         const row = document.querySelector(`.work-row[data-row-id="${rowId}"]`);
         row.dataset.status = newStatus;
+        const section = row.closest('.unit-section');
+        const futureCount = section.querySelector('.future-quiz-count');
+        if (futureCount) {
+          const count = section.querySelectorAll('.work-row[data-item-type="quiz"][data-status="future"]').length;
+          futureCount.textContent = `${count} Future`;
+        }
 
         // Update status badge
         const oldBadge = row.querySelector('.bdg:not(.bdg-score):not(.bdg-views)');
