@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-from flask import Flask
+from flask import Flask, g
 from flask_login import LoginManager
 
 from db import db
@@ -132,6 +132,59 @@ class FineTuneUnitRepairTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         db.session.expire_all()
         self.assertEqual(db.session.get(MyWorkList, row.id).au_name, 'Original unit')
+
+    def test_hiding_and_restoring_parked_unit_preserves_assignment(self):
+        row = self.assignment(au_name=self.target.au_name)
+        parked = ParkedUnit(student_id=self.student.id, unit_id=self.target.au_id)
+        other = UserTable(username='other-student', user_role='student_new')
+        self.db_add(parked, other)
+        other_parked = ParkedUnit(student_id=other.id, unit_id=self.target.au_id)
+        self.db_add(other_parked)
+        payload = {'student_id': self.student.id, 'unit_id': self.target.au_id, 'hidden': True}
+
+        response = self.client.post('/unit/api/parked-visibility', json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        work = self.client.get(f'/unit/api/finetune-work?student_id={self.student.id}').json
+        self.assertEqual(work['parked_units'][0]['is_hidden'], True)
+        self.assertEqual(work['units'], [])
+        db.session.expire_all()
+        self.assertFalse(db.session.get(ParkedUnit, other_parked.id).is_hidden)
+        assignment = db.session.get(MyWorkList, row.id)
+        self.assertEqual((assignment.au_name, assignment.status, assignment.score, assignment.views),
+                         ('Current unit', 'done', '8', 4))
+
+        payload['hidden'] = False
+        self.assertEqual(self.client.post('/unit/api/parked-visibility', json=payload).status_code, 200)
+        self.assertFalse(self.client.get(
+            f'/unit/api/finetune-work?student_id={self.student.id}'
+        ).json['parked_units'][0]['is_hidden'])
+
+    def test_visibility_requires_parked_unit_boolean_and_admin(self):
+        payload = {'student_id': self.student.id, 'unit_id': self.target.au_id, 'hidden': True}
+        self.assertEqual(self.client.post('/unit/api/parked-visibility', json=payload).status_code, 404)
+        payload['hidden'] = 'true'
+        self.assertEqual(self.client.post('/unit/api/parked-visibility', json=payload).status_code, 400)
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.student.id)
+        g.pop('_login_user', None)
+        payload['hidden'] = True
+        self.assertEqual(self.client.post('/unit/api/parked-visibility', json=payload).status_code, 403)
+
+    def test_activated_and_reparked_hidden_unit_is_visible(self):
+        self.db_add(ParkedUnit(student_id=self.student.id, unit_id=self.target.au_id, is_hidden=True))
+        activated = self.client.post('/unit/api/sync-unit-commit', json={
+            'student_id': self.student.id, 'au_id': self.target.au_id,
+            'activate_parked': True, 'move_row_ids': [], 'create_codes': [],
+        })
+        self.assertEqual(activated.status_code, 200)
+        reparked = self.client.post('/unit/api/park', json={
+            'student_id': self.student.id, 'unit_id': self.target.au_id,
+        })
+        self.assertEqual(reparked.status_code, 200)
+        self.assertFalse(ParkedUnit.query.filter_by(
+            student_id=self.student.id, unit_id=self.target.au_id
+        ).one().is_hidden)
 
 
 if __name__ == '__main__':

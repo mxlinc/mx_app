@@ -290,6 +290,7 @@ class ParkedUnit(db.Model):
 
     Presence of a row means the unit is parked (collapsed) for that student.
     Absence means the unit is active (expanded).
+    is_hidden removes a parked unit from the default Fine Tune list only.
     No my_work_list rows are ever deleted as part of parking/activating.
     """
     __tablename__ = 'parked_units'
@@ -302,6 +303,7 @@ class ParkedUnit(db.Model):
     student_id = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.user_table.id', ondelete='CASCADE'), nullable=False)
     unit_id    = db.Column(db.Integer, db.ForeignKey(f'{CURRENT_SCHEMA}.a_unit.au_id',  ondelete='CASCADE'), nullable=False)
     parked_at  = db.Column(db.DateTime, server_default=db.func.now())
+    is_hidden  = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
 
 # ==================== GUIDED PRACTICE ==================== #

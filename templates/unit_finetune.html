@@ -74,8 +74,8 @@
 
     /* ── Parked units section ── */
     .parked-section-label {
-      margin-top: 2rem;
-      padding: 0.45rem 1rem;
+      display:flex; align-items:center; justify-content:space-between; gap:0.5rem;
+      padding: 0.4rem 0.75rem;
       background: #ede8f5;
       border: 1px solid #c8b8e0;
       border-radius: 6px 6px 0 0;
@@ -83,24 +83,30 @@
       font-size: 0.88rem;
       color: #4a2070;
     }
-    .parked-row {
-      display: flex;
-      align-items: center;
-      padding: 0.5rem 1rem;
-      border: 1px solid #c8b8e0;
-      border-top: none;
+    .parked-grid {
+      display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:0.35rem;
+      padding:0.5rem; border:1px solid #c8b8e0; border-top:0;
+      border-radius:0 0 6px 6px; margin-bottom:1rem;
       background: var(--surface);
-      gap: 0.65rem;
     }
-    .parked-row:last-child { border-radius: 0 0 6px 6px; }
-    .parked-unit-name { flex: 1; font-size: 0.9rem; font-weight: 600; color: var(--text); }
-    .parked-date { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
-    .btn-activate {
-      font-size: 0.75rem; font-weight: 700; padding: 3px 12px; border-radius: 4px;
-      border: 1px solid #1a7a45; background: #d5f5e3; color: #1a7a45; cursor: pointer;
-      white-space: nowrap;
+    .parked-row {
+      display:flex; align-items:center; min-width:0; border:1px solid #dcd1e9;
+      border-radius:4px; background:#faf8fc;
     }
-    .btn-activate:hover { background: #1a7a45; color: white; }
+    .parked-row.is-hidden-unit { background:#fff8e8; border-style:dashed; }
+    .parked-unit-button {
+      flex:1; min-width:0; padding:0.35rem 0.45rem; border:0; background:none;
+      color:var(--text); font-size:0.8rem; font-weight:600; text-align:left; cursor:pointer;
+    }
+    .parked-unit-button:hover { color:var(--blue); text-decoration:underline; }
+    .parked-hide {
+      flex-shrink:0; border:0; padding:0.25rem 0.45rem; background:none;
+      color:#8a4260; font-size:1rem; cursor:pointer;
+    }
+    .parked-hide:hover { color:#b02030; }
+    .parked-empty { grid-column:1 / -1; color:var(--muted); font-size:0.8rem; }
+    @media (max-width: 800px) { .parked-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { .parked-grid { grid-template-columns:1fr; } }
 
     /* ── Work rows ── */
     .work-row {
@@ -175,6 +181,12 @@
 
     /* ── Empty / loading states ── */
     .state-msg { text-align: center; color: var(--muted); padding: 3rem 0; font-size: 0.95rem; }
+    .work-notice {
+      position:fixed; top:1rem; right:1rem; z-index:1040; max-width:32rem;
+      padding:0.75rem 1rem; border-radius:6px; background:#d5f5e3; color:#1a5e35;
+      box-shadow:0 2px 8px rgba(0,0,0,0.2);
+    }
+    .work-notice.error { background:#f9ebea; color:#922b21; }
 
     /* ── Safe sync review ── */
     .sync-backdrop { display:none; position:fixed; inset:0; z-index:1050; background:rgba(19,42,58,0.48); }
@@ -249,6 +261,7 @@
 
         <!-- View student page button -->
         <div class="col-md-3 text-md-end">
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="collapseAllUnits()">Collapse All</button>
           <a id="btn-preview" href="#" target="_blank" rel="noopener"
              class="btn btn-sm btn-outline-primary disabled"
              style="font-size:0.85rem;">
@@ -260,6 +273,8 @@
     </div>
     <!-- ── end filter card ──────────────────────────────────────── -->
 
+    <div id="work-notice" class="work-notice" role="status" aria-live="polite" hidden></div>
+    <div id="parked-area"></div>
     <!-- Work area -->
     <div id="work-area">
       <div class="state-msg">Select a student to view their work list.</div>
@@ -307,10 +322,17 @@
 
     // ── DOM refs ────────────────────────────────────────────────────────────
     const workArea   = document.getElementById('work-area');
+    const parkedArea = document.getElementById('parked-area');
+    const workNotice = document.getElementById('work-notice');
     const studentSel = document.getElementById('student-sel');
     const btnPreview = document.getElementById('btn-preview');
     let syncPreview = null;
     let repairItems = [];
+    let parkedUnits = [];
+    let showHiddenParked = false;
+    let hiddenDuringRestore = new Set();
+    let workRequest = 0;
+    let noticeTimer = null;
 
     // ── Helpers ─────────────────────────────────────────────────────────────
     function activeStatuses() {
@@ -331,6 +353,14 @@
 
     function escHtml(str) {
       return escAttr(str);
+    }
+
+    function showWorkNotice(message, isError = false) {
+      clearTimeout(noticeTimer);
+      workNotice.textContent = message;
+      workNotice.classList.toggle('error', isError);
+      workNotice.hidden = false;
+      if (!isError) noticeTimer = setTimeout(() => { workNotice.hidden = true; }, 5000);
     }
 
     function renderRow(item) {
@@ -378,9 +408,73 @@
       </div>`;
     }
 
+    function renderParkedUnits() {
+      if (!parkedUnits.length) {
+        parkedArea.innerHTML = '';
+        return;
+      }
+      const hiddenCount = parkedUnits.filter(unit => unit.is_hidden).length;
+      const visible = parkedUnits.filter(unit =>
+        !unit.is_hidden || (showHiddenParked && !hiddenDuringRestore.has(unit.unit_id)));
+      const showAll = hiddenCount || showHiddenParked
+        ? `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleHiddenParked()">${showHiddenParked ? 'Done' : `Show All (${hiddenCount})`}</button>`
+        : '';
+      const rows = visible.map(unit => {
+        const name = escHtml(unit.au_name);
+        if (unit.is_hidden) {
+          return `<div class="parked-row is-hidden-unit">
+            <button type="button" class="parked-unit-button" title="Restore ${escAttr(unit.au_name)} to parked units" aria-label="Restore ${escAttr(unit.au_name)} to parked units" onclick="setParkedVisibility(${unit.unit_id}, false, this)">${name} <small>(hidden)</small></button>
+          </div>`;
+        }
+        return `<div class="parked-row">
+          <button type="button" class="parked-unit-button" title="Activate ${escAttr(unit.au_name)}" aria-label="Activate ${escAttr(unit.au_name)}" onclick="activateParked(${unit.unit_id}, this)">${name}</button>
+          <button type="button" class="parked-hide" title="Hide ${escAttr(unit.au_name)} from this list" aria-label="Hide ${escAttr(unit.au_name)} from parked units" onclick="setParkedVisibility(${unit.unit_id}, true, this)">&#128465;</button>
+        </div>`;
+      }).join('');
+      parkedArea.innerHTML = `<div class="parked-section-label"><span>Parked Units${showHiddenParked ? ' — click a hidden unit to restore it' : ''}</span>${showAll}</div>
+        <div class="parked-grid">${rows || '<div class="parked-empty">No visible parked units.</div>'}</div>`;
+    }
+
+    function toggleHiddenParked() {
+      showHiddenParked = !showHiddenParked;
+      hiddenDuringRestore.clear();
+      renderParkedUnits();
+    }
+
+    async function setParkedVisibility(unitId, hidden, btn) {
+      const studentId = parseInt(studentSel.value);
+      if (!studentId || !unitId) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch('/unit/api/parked-visibility', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({student_id: studentId, unit_id: unitId, hidden}),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          if (String(studentId) === studentSel.value) showWorkNotice(data.error || 'Could not update parked unit.', true);
+          return;
+        }
+        if (hidden && showHiddenParked && String(studentId) === studentSel.value) {
+          hiddenDuringRestore.add(unitId);
+        }
+        if (await loadWorkList(studentId, true)) {
+          showWorkNotice(hidden ? 'Parked unit hidden. Assignments are unchanged.' : 'Parked unit restored.');
+        }
+      } catch (e) {
+        if (String(studentId) === studentSel.value) {
+          showWorkNotice('Network error updating parked unit. Check the list before retrying.', true);
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     function renderWorkArea(data) {
       const units        = data.units        || [];
-      const parkedUnits  = data.parked_units || [];
+      parkedUnits = data.parked_units || [];
+      renderParkedUnits();
       repairItems = data.repair_items || [];
 
       if (!units.length && !parkedUnits.length) {
@@ -399,7 +493,7 @@
 
       // ── Active units ─────────────────────────────────────────────────────
       html += units.map(unit => `
-        <div class="unit-section" data-au-id="${unit.au_id || ''}">
+        <div class="unit-section" data-au-id="${unit.au_id || ''}" data-unit-key="${escAttr(unit.au_id ? `id:${unit.au_id}` : `name:${unit.au_name}`)}">
           <div class="unit-header" onclick="toggleUnit(this)">
             <span>${unit.au_name}</span>
             <span class="count-badge">${unit.items.length}</span>
@@ -415,40 +509,40 @@
           </div>
         </div>`).join('');
 
-      // ── Parked units section ──────────────────────────────────────────────
-      if (parkedUnits.length) {
-        html += `<div class="parked-section-label">&#x1F17F; Parked Units</div>`;
-        html += parkedUnits.map(pu => {
-          const doneHtml   = pu.done_count   > 0 ? `<span class="bdg bdg-done">${pu.done_count} done</span>`     : '';
-          const futureHtml = pu.future_count > 0 ? `<span class="bdg bdg-future">${pu.future_count} future</span>` : '';
-          const dateHtml   = pu.parked_at ? `<span class="parked-date">Parked ${pu.parked_at}</span>` : '';
-          return `
-          <div class="parked-row">
-            <span class="parked-unit-name">${pu.au_name}</span>
-            ${doneHtml}${futureHtml}${dateHtml}
-            <button class="btn-activate" onclick="activateParked(${pu.unit_id})">Activate</button>
-          </div>`;
-        }).join('');
-      }
-
       workArea.innerHTML = html;
       applyFilter();
     }
 
-    // ── Legacy alias kept for syncUnit's reload call ─────────────────────
-    async function loadWorkList(studentId) {
-      if (!studentId) return;
-      workArea.innerHTML = '<div class="state-msg">Loading…</div>';
+    async function loadWorkList(studentId, preserveState = false) {
+      if (!studentId || String(studentId) !== studentSel.value) return false;
+      const requestId = ++workRequest;
+      if (!preserveState) workArea.innerHTML = '<div class="state-msg">Loading…</div>';
       try {
         const res  = await fetch(`/unit/api/finetune-work?student_id=${studentId}`);
         const data = await res.json();
+        if (requestId !== workRequest || String(studentId) !== studentSel.value) return false;
         if (!data.ok) {
-          workArea.innerHTML = `<div class="state-msg" style="color:#c0392b;">Error: ${data.error}</div>`;
-          return;
+          if (preserveState) showWorkNotice(`Change saved, but refresh failed: ${data.error || 'Unknown error'}. Reselect the student to reload.`, true);
+          else workArea.innerHTML = `<div class="state-msg" style="color:#c0392b;">Error: ${escHtml(data.error || 'Unknown error')}</div>`;
+          return false;
         }
+        const collapsed = preserveState
+          ? new Set(Array.from(workArea.querySelectorAll('.unit-section.is-collapsed'), section => section.dataset.unitKey))
+          : new Set();
+        const scrollX = window.scrollX, scrollY = window.scrollY;
         renderWorkArea(data);
+        if (preserveState) {
+          workArea.querySelectorAll('.unit-section').forEach(section => {
+            if (collapsed.has(section.dataset.unitKey)) toggleUnit(section.querySelector('.unit-header'));
+          });
+          window.scrollTo(scrollX, scrollY);
+        }
+        return true;
       } catch (e) {
-        workArea.innerHTML = '<div class="state-msg" style="color:#c0392b;">Network error loading work list.</div>';
+        if (requestId !== workRequest || String(studentId) !== studentSel.value) return false;
+        if (preserveState) showWorkNotice('Change saved, but refresh failed. Reselect the student to reload.', true);
+        else workArea.innerHTML = '<div class="state-msg" style="color:#c0392b;">Network error loading work list.</div>';
+        return false;
       }
     }
 
@@ -456,20 +550,8 @@
     async function parkUnit(event, btn) {
       event.stopPropagation();
       const auId     = parseInt(btn.dataset.auId);
-      const auName   = btn.dataset.auName;
       const studentId = parseInt(studentSel.value);
       if (!studentId || !auId) return;
-
-      // Warn if there are currently-assigned items in this unit
-      const unitSection    = btn.closest('.unit-section');
-      const assignedItems  = unitSection.querySelectorAll('.work-row[data-status="assigned"]');
-      if (assignedItems.length > 0) {
-        const ok = confirm(
-          `This unit has ${assignedItems.length} item(s) currently assigned to the student.\n\n` +
-          `Parking will hide the unit from this view, but those assigned items will still appear on the student's homepage.\n\nContinue?`
-        );
-        if (!ok) return;
-      }
 
       btn.disabled    = true;
       btn.textContent = 'Parking…';
@@ -480,19 +562,28 @@
           body: JSON.stringify({student_id: studentId, unit_id: auId}),
         });
         const data = await res.json();
-        if (!data.ok) { alert('Error: ' + (data.error || 'Unknown')); btn.disabled = false; btn.textContent = '🅿 Park'; return; }
-        await loadWorkList(studentId);
+        if (!data.ok) {
+          if (String(studentId) === studentSel.value) showWorkNotice('Park failed: ' + (data.error || 'Unknown error'), true);
+          return;
+        }
+        if (await loadWorkList(studentId, true)) {
+          showWorkNotice('Unit parked. Assigned items remain on the student’s homepage.');
+        }
       } catch (e) {
-        alert('Network error parking unit.');
+        if (String(studentId) === studentSel.value) {
+          showWorkNotice('Network error parking unit. Check the work list before retrying.', true);
+        }
+      } finally {
         btn.disabled    = false;
         btn.textContent = '🅿 Park';
       }
     }
 
     // ── Activate parked unit ─────────────────────────────────────────────────
-    async function activateParked(unitId) {
+    async function activateParked(unitId, btn) {
       const studentId = parseInt(studentSel.value);
       if (!studentId || !unitId) return;
+      btn.disabled = true;
       try {
         const res  = await fetch('/unit/api/sync-unit-preview', {
           method: 'POST',
@@ -500,11 +591,14 @@
           body: JSON.stringify({student_id: studentId, au_id: unitId}),
         });
         const data = await res.json();
-        if (!data.ok) { alert('Activation preview failed: ' + (data.error || 'Unknown')); return; }
+        if (String(studentId) !== studentSel.value) return;
+        if (!data.ok) { showWorkNotice('Activation preview failed: ' + (data.error || 'Unknown'), true); return; }
         data.activate_parked = true;
-        openSyncModal(data);
+        await handleSyncPreview(data);
       } catch (e) {
-        alert('Network error preparing activation.');
+        if (String(studentId) === studentSel.value) showWorkNotice('Network error preparing activation.', true);
+      } finally {
+        btn.disabled = false;
       }
     }
 
@@ -521,6 +615,10 @@
       const isOpen  = body.style.display !== 'none';
       body.style.display = isOpen ? 'none' : '';
       section.classList.toggle('is-collapsed', isOpen);
+    }
+
+    function collapseAllUnits() {
+      workArea.querySelectorAll('.unit-section:not(.is-collapsed) .unit-header').forEach(toggleUnit);
     }
 
     // ── Reset GP (keeps history; the next launch starts a fresh attempt) ─────
@@ -589,17 +687,27 @@
           body: JSON.stringify({student_id: parseInt(studentId), au_id: parseInt(auId)})
         });
         const data = await res.json();
+        if (String(studentId) !== studentSel.value) return;
         if (data.ok) {
-          openSyncModal(data);
+          await handleSyncPreview(data);
         } else {
-          alert('Sync preview failed: ' + (data.error || 'Unknown error'));
+          showWorkNotice('Sync preview failed: ' + (data.error || 'Unknown error'), true);
         }
       } catch (e) {
-        alert('Network error preparing Sync.');
+        if (String(studentId) === studentSel.value) showWorkNotice('Network error preparing Sync.', true);
       } finally {
         btn.disabled = false;
         btn.textContent = '\u21bb Sync';
       }
+    }
+
+    async function handleSyncPreview(data) {
+      if (data.items.some(item => item.action === 'move' || item.action === 'choose_source')) {
+        openSyncModal(data);
+        return;
+      }
+      const createCodes = data.items.filter(item => item.action === 'create').map(item => item.item_code);
+      await applySync(data, [], createCodes, false);
     }
 
     function sourceLabel(source) {
@@ -723,44 +831,61 @@
 
     async function commitSyncPreview() {
       if (!syncPreview) return;
-      const isActivation = syncPreview.activate_parked === true;
       const moveRowIds = Array.from(document.querySelectorAll('.sync-move:checked, .sync-choice:checked'))
         .map(input => parseInt(input.value));
       const createCodes = Array.from(document.querySelectorAll('.sync-create:checked'))
         .map(input => input.value);
+      await applySync(syncPreview, moveRowIds, createCodes, true);
+    }
+
+    async function applySync(preview, moveRowIds, createCodes, review) {
+      const isActivation = preview.activate_parked === true;
       const errorEl = document.getElementById('sync-modal-error');
       const confirmBtn = document.getElementById('sync-confirm-btn');
 
-      confirmBtn.disabled = true;
-  confirmBtn.textContent = isActivation ? 'Activating...' : 'Syncing...';
-      errorEl.style.display = 'none';
+      if (review) {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = isActivation ? 'Activating...' : 'Syncing...';
+        errorEl.style.display = 'none';
+      }
       try {
         const res = await fetch('/unit/api/sync-unit-commit', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
-            student_id: syncPreview.student_id,
-            au_id: syncPreview.au_id,
+            student_id: preview.student_id,
+            au_id: preview.au_id,
             move_row_ids: moveRowIds,
             create_codes: createCodes,
-            activate_parked: syncPreview.activate_parked === true,
+            activate_parked: isActivation,
           }),
         });
         const data = await res.json();
         if (!data.ok) {
-          errorEl.textContent = data.error || 'Sync failed.';
-          errorEl.style.display = 'block';
+          if (review && syncPreview === preview) {
+            errorEl.textContent = data.error || 'Sync failed.';
+            errorEl.style.display = 'block';
+          } else if (String(preview.student_id) === studentSel.value) {
+            showWorkNotice(data.error || 'Sync failed.', true);
+          }
           return;
         }
-        const studentId = syncPreview.student_id;
-        closeSyncModal();
-        await loadWorkList(studentId);
+        if (syncPreview === preview) closeSyncModal();
+        if (await loadWorkList(preview.student_id, true)) {
+          showWorkNotice(data.message || (isActivation ? 'Unit activated.' : 'Unit synced.'));
+        }
       } catch (e) {
-        errorEl.textContent = 'Network error applying Sync.';
-        errorEl.style.display = 'block';
+        if (review && syncPreview === preview) {
+          errorEl.textContent = 'Network error applying Sync. Check the work list before retrying.';
+          errorEl.style.display = 'block';
+        } else if (String(preview.student_id) === studentSel.value) {
+          showWorkNotice('Network error applying Sync. Check the work list before retrying.', true);
+        }
       } finally {
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = isActivation ? 'Confirm Activation' : 'Confirm Sync';
+        if (review) {
+          confirmBtn.disabled = false;
+          confirmBtn.textContent = isActivation ? 'Confirm Activation' : 'Confirm Sync';
+        }
       }
     }
 
@@ -770,6 +895,14 @@
     // ── Load work list ──────────────────────────────────────────────────────
     studentSel.addEventListener('change', async function () {
       const studentId = this.value;
+      ++workRequest;
+      clearTimeout(noticeTimer);
+      workNotice.hidden = true;
+      closeSyncModal();
+      parkedUnits = [];
+      showHiddenParked = false;
+      hiddenDuringRestore.clear();
+      parkedArea.innerHTML = '';
       if (!studentId) {
         workArea.innerHTML = '<div class="state-msg">Select a student to view their work list.</div>';
         btnPreview.classList.add('disabled');

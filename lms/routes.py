@@ -2235,6 +2235,7 @@ def unit_finetune_work():
             'parked_at':    pr.parked_at.strftime('%Y-%m-%d') if pr.parked_at else None,
             'done_count':   done_count,
             'future_count': future_count,
+            'is_hidden':    pr.is_hidden,
         })
 
     return jsonify({
@@ -2632,6 +2633,31 @@ def unit_park():
     db.session.add(ParkedUnit(student_id=student_id, unit_id=unit_id))
     db.session.commit()
     logger.info('Park unit: unit_id=%s student=%s by admin=%s', unit_id, student.username, current_user.username)
+    return jsonify({'ok': True})
+
+
+@lms_bp.route('/unit/api/parked-visibility', methods=['POST'])
+@login_required
+def unit_parked_visibility():
+    """Hide or restore a parked unit without changing its assignments."""
+    if current_user.user_role not in ('admin', 'admin_new'):
+        return jsonify({'ok': False, 'error': 'Forbidden'}), 403
+
+    data = request.get_json(silent=True) or {}
+    student_id = data.get('student_id')
+    unit_id = data.get('unit_id')
+    hidden = data.get('hidden')
+    if not student_id or not unit_id or not isinstance(hidden, bool):
+        return jsonify({'ok': False, 'error': 'student_id, unit_id and boolean hidden are required'}), 400
+
+    parked = ParkedUnit.query.filter_by(student_id=student_id, unit_id=unit_id).first()
+    if not parked:
+        return jsonify({'ok': False, 'error': 'Unit is not parked for this student.'}), 404
+
+    parked.is_hidden = hidden
+    db.session.commit()
+    logger.info('Parked unit visibility: unit_id=%s student_id=%s hidden=%s by admin=%s',
+                unit_id, student_id, hidden, current_user.username)
     return jsonify({'ok': True})
 
 
