@@ -124,11 +124,13 @@ class _Checker:
     def check_question(self, q_index, question, base):
         qid = question['id']
         view_box = None
+        svg_ids = set()
         if 'visual' in question:
             sanitized = sanitize_svg(question['visual']['svg'], scope=f'gp-{qid}')
             for message in sanitized.errors:
                 self.error(qid, base + ['visual', 'svg'], message)
             view_box = sanitized.view_box
+            svg_ids = sanitized.ids
             if sanitized.svg:
                 self.result.svgs[q_index] = sanitized.svg
             if view_box and view_box[2] > MAX_VIEWBOX_WIDTH:
@@ -143,10 +145,44 @@ class _Checker:
             input_ids.setdefault(input_def['id'], i_index)
 
         placeholder_counts = self.check_text(question, base, input_ids)
+        self.check_steps(question, base, input_ids, view_box, svg_ids)
 
         for i_index, input_def in enumerate(inputs):
             self.check_input(question, base + ['inputs', i_index], input_def, view_box,
                              placeholder_counts.get(input_def['id'], 0))
+
+    def check_steps(self, question, base, input_ids, view_box, svg_ids):
+        qid = question['id']
+        guided = 'steps' in question
+        for i_index, input_def in enumerate(question['inputs']):
+            if guided != ('second_hint' in input_def):
+                self.error(qid, base + ['inputs', i_index],
+                           f'Input "{input_def["id"]}" needs a second_hint because this question has steps.' if guided
+                           else 'second_hint is only for questions with steps.')
+        if not guided:
+            return
+        used = set()
+        for s_index, step in enumerate(question['steps']):
+            parts = base + ['steps', s_index]
+            for n, input_id in enumerate(step['inputs']):
+                if input_id not in input_ids:
+                    self.error(qid, parts + ['inputs', n], f'"{input_id}" does not name an input in this question.')
+                elif input_id in used:
+                    self.error(qid, parts + ['inputs', n], f'Input "{input_id}" is used more than once in steps.')
+                used.add(input_id)
+            if 'prompt' in step and step['prompt'] not in question.get('checklist', []):
+                self.error(qid, parts + ['prompt'], 'The prompt must be one of the lines in checklist.')
+            if 'visual' not in question and ('arrow_from' in step or 'show' in step):
+                self.error(qid, parts, 'arrow_from and show need a question visual.')
+            elif view_box:
+                if 'arrow_from' in step and not _rect_inside({**step['arrow_from'], 'width': 0, 'height': 0}, view_box):
+                    self.error(qid, parts + ['arrow_from'], 'The arrow starts outside the SVG viewBox.')
+                for n, svg_id in enumerate(step.get('show', [])):
+                    if svg_ids and svg_id not in svg_ids:
+                        self.error(qid, parts + ['show', n], f'The SVG has no element with id "{svg_id}".')
+        for input_id, i_index in input_ids.items():
+            if input_id not in used:
+                self.error(qid, base + ['inputs', i_index], f'Input "{input_id}" is not used in any step.')
 
     def check_text(self, question, base, input_ids):
         qid = question['id']
@@ -174,10 +210,12 @@ class _Checker:
                 self.warn(qid, parts, _BLANK_WARNING)
 
         other_text = [(['instruction'], question['instruction'])]
+        other_text += [(['steps', s, 'ask'], step['ask']) for s, step in enumerate(question.get('steps', []))]
         for i_index, input_def in enumerate(question['inputs']):
             prefix = ['inputs', i_index]
             other_text += [(prefix + ['label'], input_def['label']),
                            (prefix + ['default_hint'], input_def['default_hint']),
+                           (prefix + ['second_hint'], input_def.get('second_hint', '')),
                            (prefix + ['solution'], input_def['solution'])]
             other_text += [(prefix + ['hints', h, 'message'], hint['message'])
                            for h, hint in enumerate(input_def.get('hints', []))]

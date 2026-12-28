@@ -2083,7 +2083,7 @@ def unit_finetune_work():
     gp_rows_info = {}
     gp_codes_active = {r.item_code for r in active_rows if r.item_code.startswith('GP-')}
     if gp_codes_active:
-        from gp.attempts import current_attempt, outcome_counts, progress_label, score_label
+        from gp.attempts import current_attempt, progress_label, result_label
         from models import GPVersion
         for exercise in GPExercise.query.filter(GPExercise.code.in_(gp_codes_active)).all():
             attempt = current_attempt(student.id, exercise.id)
@@ -2094,7 +2094,7 @@ def unit_finetune_work():
                 'title': exercise.title,
                 'link': f'/gp/{exercise.code}/preview?version={version.version}' if version else None,
                 'detail_link': f'/gp/admin/attempts?student={student.id}&gp={exercise.code}',
-                'score': score_label(outcome_counts(attempt.id)) if attempt else None,
+                'score': result_label(attempt, version.document) if attempt else None,
                 'progress': progress_label(attempt, total),
                 'can_reset': attempt is not None,
             }

@@ -380,7 +380,7 @@ class GPResponse(db.Model):
     __table_args__ = (
         db.UniqueConstraint('attempt_id', 'submission_id', name='uq_gp_responses_submission'),
         db.UniqueConstraint('attempt_id', 'question_id', 'input_id', 'try_number', name='uq_gp_responses_try'),
-        db.CheckConstraint('try_number IN (1, 2)', name='ck_gp_responses_try'),
+        db.CheckConstraint('try_number IN (1, 2, 3)', name='ck_gp_responses_try'),
         db.CheckConstraint("outcome IS NULL OR outcome IN ('independent', 'assisted', 'incorrect')",
                            name='ck_gp_responses_outcome'),
         {'schema': CURRENT_SCHEMA},

@@ -151,6 +151,18 @@ class ValidationTests(unittest.TestCase):
         self.assert_error(lambda d: d['questions'][0]['visual'].update({'svg': SVG_OPEN + '<script/></svg>'}),
                           'Q01', 'questions[0].visual.svg', '<script>')
 
+    def test_guided_step_errors(self):
+        def step(index, **changes):
+            return lambda d: d['questions'][1]['steps'][index].update(changes)
+        self.assert_error(step(0, inputs=['q_tens', 'nope']), 'Q02', 'questions[1].steps[0].inputs[1]', 'does not name an input')
+        self.assert_error(step(1, inputs=['q_tens']), 'Q02', 'questions[1].steps[1].inputs[0]', 'more than once')
+        self.assert_error(step(1, inputs=['q_tens']), 'Q02', 'questions[1].inputs[1]', 'not used in any step')
+        self.assert_error(step(0, prompt='Other'), 'Q02', 'questions[1].steps[0].prompt', 'checklist')
+        self.assert_error(step(0, show=['missing']), 'Q02', 'questions[1].steps[0].show[0]', 'no element with id')
+        self.assert_error(step(0, arrow_from={'x': 999, 'y': 0}), 'Q02', 'questions[1].steps[0].arrow_from', 'outside')
+        self.assert_error(lambda d: find_input(d, 'q_tens').pop('second_hint'), 'Q02', 'questions[1].inputs[0]', 'needs a second_hint')
+        self.assert_error(lambda d: find_input(d, 'total').update({'second_hint': 'x'}), 'Q01', 'questions[0].inputs[2]', 'only for questions with steps')
+
     def test_fraction_part_placeholder_and_drawn_blank_warning(self):
         def mutate(d):
             question = d['questions'][0]

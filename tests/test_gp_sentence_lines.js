@@ -7,7 +7,7 @@ const {test} = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '..', 'static', 'js', 'gp-renderer.js'), 'utf8');
 const context = {};
 vm.runInNewContext(source, {window: context});
-const {sentenceLines} = context.GPRenderer;
+const {sentenceLines, checklistProgress} = context.GPRenderer;
 
 test('each sentence starts on a new line', () => {
     assert.equal(
@@ -19,4 +19,14 @@ test('decimals, math and lowercase continuations are left alone', () => {
     assert.equal(sentenceLines('0.6 = 6% is wrong. $3.5 + x$ is fine. e.g. this stays.'),
                  '0.6 = 6% is wrong.\n$3.5 + x$ is fine. e.g. this stays.');
     assert.equal(sentenceLines('Is $x = 2. Y$ true? Yes!'), 'Is $x = 2. Y$ true?\nYes!');
+});
+
+test('the guided checklist ticks finished prompts and restarts each round', () => {
+    const steps = ['a', 'b', 'a', 'b', undefined].map(prompt => ({prompt}));
+    const at = index => {
+        const {done, current} = checklistProgress(['a', 'b'], steps, index);
+        return [[...done], current];
+    };
+    assert.deepEqual([0, 1, 2, 3, 4, 5].map(at),
+                     [[[], 0], [[0], 1], [[], 0], [[0], 1], [[0, 1], -1], [[0, 1], -1]]);
 });

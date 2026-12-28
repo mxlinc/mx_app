@@ -13,6 +13,10 @@
  * The student fills every box and presses Next; all unresolved answers are checked together.
  * Each answer keeps its single retry: a first wrong answer gets its hint, a second is revealed.
  *
+ * A guided question (one with "steps") asks one step at a time instead: only the current step's
+ * boxes are open, an arrow points at them, and they are checked as soon as they are filled. A wrong
+ * answer clears the box; after two hints the answer is shown and the student presses "Got it".
+ *
  * Grading is always done by the server; this module only manages interaction.
  */
 (function (global) {
@@ -200,14 +204,54 @@
     return textWidget(input);
   }
 
+  // Columns of digits: size and space the typed digits like the digits drawn in the diagram.
+  function digitStyle(rect, digits, viewBox) {
+    const unit = 100 / viewBox[2];
+    const size = Math.min(rect.height * 0.88, (rect.width / digits) * 1.2);
+    const gap = rect.width / digits - size * 0.6;
+    return `font-size:${size * unit}cqw;letter-spacing:${gap * unit}cqw;padding-left:${(gap / 2) * unit}cqw;` +
+      `width:calc(100% + ${gap * unit}cqw);`;
+  }
+
+  // Dashed arrow from a point to just outside a box, in viewBox units.
+  function arrowSvg(from, rect, viewBox) {
+    const cx = rect.x + rect.width / 2;
+    const cy = rect.y + rect.height / 2;
+    const dx = cx - from.x;
+    const dy = cy - from.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const inside = Math.min(dx ? (rect.width / 2 + 5) / Math.abs(dx) : Infinity, dy ? (rect.height / 2 + 5) / Math.abs(dy) : Infinity);
+    if (inside >= 1) return '';
+    const [ux, uy] = [dx / length, dy / length];
+    const [tx, ty] = [cx - dx * inside, cy - dy * inside];
+    const [bx, by] = [tx - ux * 11, ty - uy * 11];
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox.join(' ')}">` +
+      `<path class="gp-arrow-line" d="M${from.x} ${from.y} L${bx} ${by}"/>` +
+      `<path class="gp-arrow-head" d="M${tx} ${ty} L${bx - uy * 7} ${by + ux * 7} L${bx + uy * 7} ${by - ux * 7} Z"/></svg>`;
+  }
+
+  // Checklist lines finished so far in the current round. A round restarts when the prompts do.
+  function checklistProgress(checklist, steps, index) {
+    let done = [];
+    let last = -1;
+    steps.slice(0, index + 1).forEach((step, i) => {
+      const line = checklist.indexOf(step.prompt);
+      if (line === -1) return;
+      if (line <= last) done = [];
+      last = line;
+      if (i < index) done.push(line);
+    });
+    return { done: done, current: index < steps.length ? checklist.indexOf(steps[index].prompt) : -1 };
+  }
+
   // ── Question view ──────────────────────────────────────────────────────
 
   function renderQuestion(container, question, options) {
     const opts = options || {};
     const inputs = question.inputs;
-    // strict = check as you go: one box at a time, each checked when it is completed.
-    // free (default) = check at the end: fill every box, then Next checks them all.
-    const stepwise = question.input_sequence === 'strict';
+    const steps = question.steps ? question.steps.map(step => Object.assign({}, step)) : null;
+    const guided = Boolean(steps);
+    let paused = false;  // guided: an answer was just shown; "Got it" moves to the next step
     const widgets = {};
     const state = {
       inputs: {},           // id -> {status: open|retry|resolved, outcome, tries, value, wrong}
@@ -218,9 +262,21 @@
     const busy = {};
 
     container.innerHTML = '';
-    const root = el('div', { class: 'gp-question' });
+    const root = el('div', { class: 'gp-question' + (guided ? ' gp-guided' : '') });
     container.appendChild(root);
     root.appendChild(mathText('p', sentenceLines(question.instruction), { class: 'gp-instruction' }));
+
+    const panel = guided ? el('div', { class: 'gp-panel' }) : root;
+    const stepCount = el('div', { class: 'gp-step-count' });
+    const ask = el('div', { class: 'gp-ask', role: 'status', 'aria-live': 'polite' });
+    const checklist = el('ul', { class: 'gp-checklist' });
+    const arrow = el('div', { class: 'gp-arrow', 'aria-hidden': 'true' });
+    const lines = [];     // guided: content lines, shown only with their step
+    const holders = {};   // input id -> overlay element
+    if (guided) {
+      panel.append(stepCount, ask);
+      (question.checklist || []).forEach(text => checklist.appendChild(mathText('li', text)));
+    }
 
     let visual = null;
     const viewBox = parseViewBox(opts.svg);
@@ -241,22 +297,41 @@
       if (input.overlay && visual) {
         const holder = el('div', { class: 'gp-overlay', style: percentRect(input.overlay, viewBox) }, [widget.root]);
         visual.appendChild(holder);
+        holders[input.id] = holder;
+      }
+      if (guided && input.type === 'integer') {
+        widget.digits = digitCount(input);
+        widget.fields[0].inputMode = 'numeric';
+        widget.fields[0].maxLength = widget.digits;
+        if (holders[input.id]) widget.fields[0].style.cssText = digitStyle(input.overlay, widget.digits, viewBox);
       }
     });
+    if (guided) {
+      if (visual) visual.appendChild(arrow);
+      if (checklist.childNodes.length) root.appendChild(checklist);
+      root.appendChild(panel);
+    }
+
+    // Students get the count from the server; previews have the answers themselves.
+    function digitCount(input) {
+      return input.digits || Math.max(...(input.answers || ['']).map(a => String(a).length), 1);
+    }
 
     (question.content || []).forEach(line => {
       const lineNode = el('div', { class: 'gp-line' });
+      const ids = [];
       let last = 0;
       line.replace(PLACEHOLDER_RE, (match, first, second, offset) => {
         if (offset > last) lineNode.appendChild(document.createTextNode(sentenceLines(line.slice(last, offset))));
         let node = document.createTextNode(match);
         if (second === undefined) {
-          if (widgets[first]) node = widgets[first].root;
+          if (widgets[first]) { node = widgets[first].root; ids.push(first); }
         } else {
           const inputTop = !/^\d+$/.test(first);
           const id = inputTop ? first : second;
           const fixed = inputTop ? second : first;
           if (widgets[id] && /^\d+$/.test(fixed)) {
+            ids.push(id);
             const given = el('span', { class: 'gp-frac-given', text: fixed });
             const bar = el('span', { class: 'gp-frac-bar', 'aria-hidden': 'true' });
             node = el('span', { class: 'gp-frac gp-frac-partial' },
@@ -268,22 +343,74 @@
         return match;
       });
       if (last < line.length) lineNode.appendChild(document.createTextNode(sentenceLines(line.slice(last))));
-      root.appendChild(renderMath(lineNode));
+      panel.appendChild(renderMath(lineNode));
+      lines.push({ node: lineNode, ids: ids });
     });
 
     const feedback = el('div', { class: 'gp-feedback', role: 'status', 'aria-live': 'polite' });
     const nextButton = el('button', { type: 'button', class: 'gp-next', text: 'Next' });
     const actions = el('div', { class: 'gp-actions' }, [nextButton]);
-    root.appendChild(feedback);
-    root.appendChild(actions);
+    panel.appendChild(feedback);
+    panel.appendChild(actions);
 
     function inputDef(id) { return inputs.find(i => i.id === id); }
     function unresolved() { return inputs.filter(i => state.inputs[i.id].status !== 'resolved'); }
-    function current() { return stepwise ? unresolved().slice(0, 1) : unresolved(); }
+    function resolved(id) { return state.inputs[id].status === 'resolved'; }
+    function stepIndex() {
+      const index = steps.findIndex(step => step.inputs.some(id => !resolved(id)));
+      return index === -1 ? steps.length : index;
+    }
+    function current() {
+      if (!guided) return unresolved();
+      const step = steps[stepIndex()];
+      return step ? unresolved().filter(i => step.inputs.includes(i.id)) : [];
+    }
     function editable(id) {
-      return !state.question_done && !busy.check && current().some(i => i.id === id);
+      return !state.question_done && !busy.check && !paused && current().some(i => i.id === id);
     }
     function allFilled() { return current().every(i => widgets[i.id].complete()); }
+    // Every digit typed, so the step can be checked without a button.
+    function digitsTyped() {
+      return current().every(i => widgets[i.id].digits && widgets[i.id].raw().length >= widgets[i.id].digits);
+    }
+    // Pause on a shown answer once its step is finished, so the student can read why.
+    function needsPause() {
+      return guided && !state.question_done && ((state.feedback && state.feedback.items) || [])
+        .some(item => item.kind === 'solution' && steps.some(step => step.inputs.includes(item.input) && step.inputs.every(resolved)));
+    }
+
+    function refreshGuided() {
+      const index = Math.max(0, stepIndex() - (paused ? 1 : 0));
+      const step = steps[index];
+      const text = step ? step.ask || '' : '✓ You solved it!';
+      if (ask.dataset.text !== text) {
+        ask.dataset.text = text;
+        ask.textContent = text;
+        renderMath(ask);
+      }
+      stepCount.textContent = step ? `Step ${index + 1} of ${steps.length}` : '';
+      const progress = checklistProgress(question.checklist || [], steps, index);
+      checklist.childNodes.forEach((line, i) => {
+        line.dataset.state = i === progress.current ? 'current' : progress.done.includes(i) ? 'done' : '';
+        if (i === progress.current) line.setAttribute('aria-current', 'step'); else line.removeAttribute('aria-current');
+      });
+
+      const inStep = id => Boolean(step && step.inputs.includes(id));
+      inputs.forEach(input => {
+        if (holders[input.id]) holders[input.id].hidden = !resolved(input.id) && !inStep(input.id);
+        if (widgets[input.id].choice && (input.options || []).some(o => o.region)) {
+          widgets[input.id].fields.forEach(button => { button.hidden = !resolved(input.id) && !inStep(input.id); });
+        }
+      });
+      lines.forEach(line => { line.node.hidden = line.ids.length > 0 && !line.ids.some(inStep); });
+      if (!visual) return;
+      steps.forEach((s, i) => (s.show || []).forEach(id => {
+        const part = visual.querySelector(`[id="gp-${question.id}-${id}"]`);
+        if (part) part.setAttribute('visibility', i <= index ? 'visible' : 'hidden');
+      }));
+      const target = paused ? null : current().find(i => i.overlay && !widgets[i.id].complete()) || current().find(i => i.overlay);
+      arrow.innerHTML = target && step.arrow_from ? arrowSvg(step.arrow_from, target.overlay, viewBox) : '';
+    }
 
     function refresh() {
       inputs.forEach(input => {
@@ -292,7 +419,14 @@
         const open = editable(input.id);
         widget.fields.forEach(field => {
           const wrongOption = widget.choice && field.dataset.option === s.wrong;
-          field.disabled = !open || wrongOption;
+          // Guided text boxes are made read-only, never disabled: disabling the focused box while its
+          // answer is checked would close the keyboard on a tablet at every step.
+          if (guided && !widget.choice) {
+            field.readOnly = !open && !busy.check;
+            field.tabIndex = open ? 0 : -1;
+          } else {
+            field.disabled = !open || wrongOption;
+          }
         });
         widget.root.dataset.state = s.status === 'resolved' ? (s.outcome === 'incorrect' ? 'revealed' : 'correct')
           : s.status === 'retry' ? 'retry' : '';
@@ -308,8 +442,12 @@
         }
         updateMark(input);
       });
-      nextButton.disabled = Boolean(busy.check || busy.next || (!state.question_done && !allFilled()));
-      actions.hidden = stepwise && !state.question_done;
+      nextButton.disabled = Boolean(busy.check || busy.next || (!state.question_done && !paused && !allFilled()));
+      if (guided) {
+        nextButton.textContent = state.question_done ? 'Next' : paused ? 'Got it' : 'Check';
+        actions.hidden = !state.question_done && !paused && (Boolean(busy.check) || !allFilled());
+        refreshGuided();
+      }
     }
 
     function updateMark(input) {
@@ -334,14 +472,15 @@
       if (!items.length && !(fb && fb.error)) { delete feedback.dataset.kind; return; }
       const kinds = items.map(item => item.kind);
       feedback.dataset.kind = ['guidance', 'hint', 'solution'].find(k => kinds.includes(k)) || 'correct';
-      const labelled = inputs.length > 1;
+      const labelled = guided ? steps.some(s => s.inputs.length > 1 && items.some(item => s.inputs.includes(item.input)))
+        : inputs.length > 1;
       root.querySelectorAll('.gp-badge').forEach(badge => badge.remove());
       let number = 0;
       items.forEach(item => {
         const row = el('div', { class: 'gp-feedback-item', 'data-kind': item.kind });
         const def = item.input && inputDef(item.input);
         if (item.kind === 'correct') {
-          row.appendChild(el('span', { class: 'gp-feedback-title', text: '✓ Correct.' }));
+          row.appendChild(el('span', { class: 'gp-feedback-title', text: guided && !state.question_done ? '✓ Correct. Keep going!' : '✓ Correct.' }));
         } else {
           if (labelled && def) {
             // The same number marks the box and its hint below.
@@ -352,13 +491,14 @@
             }));
             row.appendChild(el('span', { class: 'gp-visually-hidden', text: `${plainLabel(def.label)}: ` }));
           }
-          const lead = { hint: '✗ ', solution: 'Answer: ', guidance: '' }[item.kind];
+          const wrote = guided && item.kind === 'hint' && !widgets[item.input].choice && state.inputs[item.input].value;
+          const lead = { hint: typeof wrote === 'string' ? `✗ You wrote ${wrote}.` : '✗ ', solution: 'Answer: ', guidance: '' }[item.kind];
           row.appendChild(el('span', { class: 'gp-feedback-title', text: lead }));
           if (item.kind === 'solution') {
             row.appendChild(mathText('span', answerText(def, item.answer)));
             row.appendChild(mathText('div', sentenceLines(item.solution)));
           } else {
-            row.appendChild(mathText('span', sentenceLines(item.message)));
+            row.appendChild(mathText(typeof wrote === 'string' ? 'div' : 'span', sentenceLines(item.message)));
           }
         }
         feedback.appendChild(row);
@@ -391,7 +531,8 @@
       // Choice options and regions are never focused automatically: a focus ring on an
       // option the student has not chosen looks like a pre-selected answer.
       if (!widget || widget.choice) return;
-      const field = widget.fields.find(f => !f.disabled && !f.value) || widget.fields.find(f => !f.disabled);
+      const usable = widget.fields.filter(f => !f.disabled && !f.readOnly);
+      const field = usable.find(f => !f.value) || usable[0];
       if (field) {
         field.focus();
         if (field.select) field.select();
@@ -410,8 +551,15 @@
 
     function errorMessage(err) { return (err && err.message) || 'Could not save. Try again.'; }
 
-    async function onNext(fromBlur) {
+    async function onNext() {
       if (busy.check || busy.next) return;
+      if (paused) {
+        paused = false;
+        showFeedback(null);
+        refresh();
+        focusNext();
+        return;
+      }
       if (state.question_done) {
         if (typeof opts.acknowledge === 'function') {
           busy.next = true;
@@ -430,7 +578,6 @@
         return;
       }
       if (!allFilled()) {
-        if (fromBlur) return;
         showFeedback({ items: [{ kind: 'guidance', message: 'Fill in every box, then press Next.' }] });
         focusNext();
         return;
@@ -438,10 +585,9 @@
       const entries = current().map(input => ({
         input: input, raw: widgets[input.id].raw(), try: state.inputs[input.id].tries + 1,
       }));
-      const unchanged = entries.filter(e => state.inputs[e.input.id].status === 'retry' && !widgets[e.input.id].choice
+      const unchanged = guided ? [] : entries.filter(e => state.inputs[e.input.id].status === 'retry' && !widgets[e.input.id].choice
         && JSON.stringify(e.raw) === JSON.stringify(state.inputs[e.input.id].value));
       if (unchanged.length) {
-        if (fromBlur) return;  // leaving an unchanged wrong answer is not a new try
         showFeedback({ items: unchanged.map(e => ({ kind: 'guidance', input: e.input.id, message: 'Change this answer to try again.' })) });
         focusInput(unchanged[0].input.id);
         return;
@@ -477,6 +623,7 @@
         } else if (r.status === 'retry') {
           Object.assign(s, { status: 'retry', value: entry.raw });
           if (widget.choice) { s.wrong = entry.raw; widget.selected = null; }
+          else if (guided) widget.fields.forEach(field => { field.value = ''; });
         } else {
           const value = entry.input.type === 'choice' ? r.answer : splitAnswer(entry.input.type, r.answer);
           Object.assign(s, { status: 'resolved', outcome: 'incorrect', value: value });
@@ -484,10 +631,12 @@
         }
       });
       state.question_done = unresolved().length === 0;
+      if (res.step) steps[res.step.index].ask = res.step.ask;
       showFeedback(buildFeedback(res.results));
+      paused = needsPause();
       refresh();
       emit();
-      if (state.question_done) nextButton.focus(); else focusNext();
+      if (state.question_done || paused) nextButton.focus(); else focusNext();
     }
 
     nextButton.addEventListener('click', onNext);
@@ -500,26 +649,26 @@
             if (!editable(input.id)) return;
             widget.selected = optionId;
             refresh();
-            if (stepwise) onNext();
+            if (guided && allFilled()) onNext();
           });
         });
         return;
       }
       widget.fields.forEach(field => {
-        field.addEventListener('input', refresh);
+        field.addEventListener('beforeinput', event => { if (guided && busy.check) event.preventDefault(); });
+        field.addEventListener('input', () => {
+          if (widget.digits) field.value = field.value.replace(/\D/g, '');
+          refresh();
+          if (!guided) return;
+          if (digitsTyped()) onNext();
+          else if (widget.digits && field.value.length >= widget.digits) focusNext();
+        });
         field.addEventListener('keydown', event => {
           if (event.key !== 'Enter') return;
           event.preventDefault();
           if (allFilled()) onNext(); else focusNext();
         });
       });
-      if (stepwise) {
-        // Check as you go: leaving a completed box (not moving within a fraction) checks it.
-        widget.root.addEventListener('focusout', event => {
-          if (event.relatedTarget && widget.root.contains(event.relatedTarget)) return;
-          if (widget.complete()) onNext(true);
-        });
-      }
     });
 
     function applyState(saved) {
@@ -528,10 +677,12 @@
         const s = saved.inputs[input.id];
         if (!s) return;
         state.inputs[input.id] = Object.assign(state.inputs[input.id], s);
-        if (s.value !== null && s.value !== undefined && input.type !== 'choice') widgets[input.id].set(s.value);
+        const cleared = guided && s.status === 'retry';
+        if (s.value !== null && s.value !== undefined && input.type !== 'choice' && !cleared) widgets[input.id].set(s.value);
       });
       state.question_done = Boolean(saved.question_done);
       showFeedback(saved.feedback && saved.feedback.items ? saved.feedback : null);
+      paused = needsPause();
     }
 
     applyState(opts.state);
@@ -539,7 +690,7 @@
 
     return {
       state: () => JSON.parse(JSON.stringify(state)),
-      focus: () => { if (state.question_done) nextButton.focus(); else focusNext(); },
+      focus: () => { if (state.question_done || paused) nextButton.focus(); else focusNext(); },
       complete: () => state.question_done,
     };
   }
@@ -559,5 +710,5 @@
   }
 
   global.GPRenderer = { renderQuestion: renderQuestion, answerText: answerText, sentenceLines: sentenceLines,
-    statelessCheck: statelessCheck };
+    statelessCheck: statelessCheck, checklistProgress: checklistProgress };
 })(window);

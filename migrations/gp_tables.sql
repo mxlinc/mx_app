@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS prod.gp_responses (
     created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_gp_responses_submission UNIQUE (attempt_id, submission_id),
     CONSTRAINT uq_gp_responses_try UNIQUE (attempt_id, question_id, input_id, try_number),
-    CONSTRAINT ck_gp_responses_try CHECK (try_number IN (1, 2)),
+    CONSTRAINT ck_gp_responses_try CHECK (try_number IN (1, 2, 3)),
     CONSTRAINT ck_gp_responses_outcome CHECK (outcome IS NULL OR outcome IN ('independent', 'assisted', 'incorrect'))
 );
 CREATE INDEX IF NOT EXISTS ix_prod_gp_responses_attempt

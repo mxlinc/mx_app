@@ -185,6 +185,10 @@
         "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": {"$ref": "#/$defs/option"}},
         "hints": {"type": "array", "maxItems": 10},
         "default_hint": {"$ref": "#/$defs/text"},
+        "second_hint": {
+          "description": "Guided steps only: the stronger hint, showing the working, after a second wrong try.",
+          "$ref": "#/$defs/text"
+        },
         "solution": {"$ref": "#/$defs/text"}
       },
       "allOf": [
@@ -247,15 +251,43 @@
         }
       ]
     },
+    "step": {
+      "description": "One guided step: a question to ask and the boxes that answer it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ask", "inputs"],
+      "properties": {
+        "ask": {"$ref": "#/$defs/text"},
+        "inputs": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/id"}},
+        "prompt": {"description": "The checklist line to highlight.", "$ref": "#/$defs/shortText"},
+        "arrow_from": {
+          "description": "Where the arrow to the current box starts, in viewBox units.",
+          "type": "object", "additionalProperties": false, "required": ["x", "y"],
+          "properties": {"x": {"type": "number"}, "y": {"type": "number"}}
+        },
+        "show": {
+          "description": "SVG element ids hidden until this step starts.",
+          "type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}
+        }
+      }
+    },
     "question": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "instruction", "inputs"],
+      "dependentRequired": {"checklist": ["steps"]},
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "objective": {"$ref": "#/$defs/text"},
         "instruction": {"$ref": "#/$defs/text"},
-        "input_sequence": {"enum": ["free", "strict"], "default": "free"},
+        "steps": {
+          "description": "Makes this a guided question: one step at a time, each checked as soon as it is filled.",
+          "type": "array", "minItems": 1, "maxItems": 40, "items": {"$ref": "#/$defs/step"}
+        },
+        "checklist": {
+          "description": "Prompts repeated in every round of a guided question, shown beside the diagram.",
+          "type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/shortText"}
+        },
         "visual": {
           "type": "object",
           "additionalProperties": false,
@@ -273,7 +305,7 @@
         "inputs": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 20,
+          "maxItems": 40,
           "items": {"$ref": "#/$defs/input"}
         }
       }

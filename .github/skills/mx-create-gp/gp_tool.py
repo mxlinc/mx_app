@@ -6,6 +6,11 @@ Run from the repository root with the project venv:
     .\\venv\\Scripts\\python.exe .github\\skills\\mx-create-gp\\gp_tool.py preview gp_drafts\\my-gp.json
     .\\venv\\Scripts\\python.exe .github\\skills\\mx-create-gp\\gp_tool.py upload  gp_drafts\\my-gp.json
     .\\venv\\Scripts\\python.exe .github\\skills\\mx-create-gp\\gp_tool.py try     gp_drafts\\my-gp.json Q03 as_fraction 10/8
+    .\\venv\\Scripts\\python.exe .github\\skills\\mx-create-gp\\gp_tool.py play    gp_drafts\\my-gp.json
+    .\\venv\\Scripts\\python.exe .github\\skills\\mx-create-gp\\gp_tool.py long-division gp_drafts\\division.json 36/2 72/3
+
+``long-division`` writes a guided GP from the numbers. ``play`` opens a GP in the real student player
+on this computer with a temporary in-memory database: nothing is saved and no other database is used.
 
 ``upload`` needs MX_APP_URL (for example https://mx-app-mm.onrender.com) and MX_GP_UPLOAD_TOKEN
 (an upload token created by an admin_new user). The submission ID is derived from the document
@@ -135,6 +140,10 @@ def preview(doc, out_path):
                              'border:2px solid #e33;background:rgba(255,200,200,.35);box-sizing:border-box;font:10px sans-serif')
                     parts.append(f'<div title="{html.escape(label)}" style="{style}">{html.escape(label)}</div>')
             parts.append('</div>')
+        if 'steps' in question:
+            asks = ''.join(f'<li>{html.escape(s["ask"])} <small>[{html.escape(", ".join(s["inputs"]))}]</small></li>'
+                           for s in question['steps'])
+            parts.append(f'<ol style="white-space:pre-line">{asks}</ol>')
         for line in question.get('content', []):
             rendered, last = [], 0
             for match in _PLACEHOLDER.finditer(line):
@@ -185,15 +194,100 @@ def upload(doc):
             return exc.code, {'error': {'message': exc.reason}}
 
 
+def play(doc, port):
+    """Serve the real student player for this document from a temporary in-memory database."""
+    from flask import Flask, redirect
+    from flask_login import LoginManager, login_user
+    from sqlalchemy.pool import StaticPool
+
+    from db import db
+    from gp import service
+    from gp.routes import gp_bp
+    from lms import lms_bp
+    from models import AUnit, GPAttempt, GPExercise, GPResponse, MyWorkList, UserTable
+    from qb import qb_bp, question_bp
+
+    app = Flask(__name__, template_folder=str(REPO_ROOT / 'templates'), static_folder=str(REPO_ROOT / 'static'))
+    app.config.update(
+        SECRET_KEY=uuid.uuid4().hex, SQLALCHEMY_DATABASE_URI='sqlite://', TEMPLATES_AUTO_RELOAD=True,
+        SESSION_COOKIE_NAME='gp_play', SEND_FILE_MAX_AGE_DEFAULT=0,
+        SQLALCHEMY_ENGINE_OPTIONS={'poolclass': StaticPool, 'connect_args': {'check_same_thread': False},
+                                   'execution_options': {'schema_translate_map': {GPExercise.__table__.schema: None}}},
+    )
+    db.init_app(app)
+    login_manager = LoginManager(app)
+    login_manager.user_loader(lambda user_id: db.session.get(UserTable, int(user_id)))
+    for blueprint in (gp_bp, lms_bp, qb_bp, question_bp):
+        app.register_blueprint(blueprint)
+
+    with app.app_context():
+        db.metadata.create_all(db.engine)
+        admin = UserTable(username='reviewer', user_role='admin_new')
+        student = UserTable(username='student', user_role='student_new', full_name='Practice Student')
+        db.session.add_all([admin, student])
+        db.session.commit()
+        exercise, _ = service.create_exercise(doc, admin)
+        service.publish(exercise, admin)
+        code = exercise.code
+        db.session.add_all([
+            AUnit(au_name='Review', au_content=code),
+            MyWorkList(user='student', au_name='Review', item_code=code, status='assigned', user_id=student.id),
+        ])
+        db.session.commit()
+        student_id, admin_id, exercise_id = student.id, admin.id, exercise.id
+
+    @app.get('/play')
+    def start():
+        """Start again from question 1 as the student."""
+        GPResponse.query.delete()
+        GPAttempt.query.filter_by(exercise_id=exercise_id).delete()
+        MyWorkList.query.filter_by(item_code=code).update({'status': 'assigned'})
+        db.session.commit()
+        login_user(db.session.get(UserTable, student_id))
+        return redirect(f'/gp/execute?gp={code}')
+
+    @app.get('/play/report')
+    def report():
+        """What an admin sees for the current attempt."""
+        login_user(db.session.get(UserTable, admin_id))
+        return redirect(f'/gp/admin/attempts?student={student_id}&gp={code}')
+
+    print(f'Play:   http://127.0.0.1:{port}/play         (starts again from question 1)')
+    print(f'Report: http://127.0.0.1:{port}/play/report  (the admin view of that attempt)')
+    print('Press Ctrl+C to stop. Nothing is saved.', flush=True)
+    app.run(host='127.0.0.1', port=port, threaded=False, debug=False, use_reloader=False)
+
+
+def write_long_division(problems, title, path):
+    from gp.generators import long_division_document
+    try:
+        pairs = [tuple(int(part) for part in re.split(r'[/÷]', problem)) for problem in problems]
+        if not pairs or any(len(pair) != 2 for pair in pairs):
+            raise ValueError('Give each problem as dividend/divisor, for example 72/3.')
+        doc = long_division_document(pairs, title)
+    except ValueError as exc:
+        raise SystemExit(f'Cannot generate: {exc}')
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return doc
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('command', choices=['check', 'preview', 'upload', 'try'])
+    parser.add_argument('command', choices=['check', 'preview', 'upload', 'try', 'play', 'long-division'])
     parser.add_argument('path')
-    parser.add_argument('target', nargs='*', help='For try: QUESTION_ID INPUT_ID VALUE (e.g. Q03 as_fraction 10/8).')
+    parser.add_argument('target', nargs='*', help='For try: QUESTION_ID INPUT_ID VALUE (e.g. Q03 as_fraction 10/8). '
+                             'For long-division: problems such as 72/3.')
+    parser.add_argument('--title', default='Long division: two-digit numbers', help='For long-division: the GP title.')
+    parser.add_argument('--port', type=int, default=5055, help='For play: the local port. Default 5055.')
     parser.add_argument('--expect-questions', type=int, default=10,
                         help='Required question count (0 to skip). Default 10.')
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
+    if args.command == 'long-division':
+        doc = write_long_division(args.target, args.title, args.path)
+        print(f'Written to {args.path}: {len(doc["questions"])} questions.')
+        return 0
     doc = load(args.path)
 
     if args.command == 'try':
@@ -207,7 +301,7 @@ def main():
         print(f'Preview written to {out}')
         return 0
 
-    errors, warnings = check(doc, args.expect_questions)
+    errors, warnings = check(doc, 0 if args.command == 'play' else args.expect_questions)
     for warning in warnings:
         print(f'WARNING {warning}')
     for error in errors:
@@ -217,6 +311,9 @@ def main():
         return 1
     print(f'OK: {len(doc["questions"])} questions, {len(warnings)} warning(s).')
     if args.command == 'check':
+        return 0
+    if args.command == 'play':
+        play(doc, args.port)
         return 0
 
     status, data = upload(doc)

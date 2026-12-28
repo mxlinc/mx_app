@@ -236,8 +236,9 @@ def evaluate_try(input_def, raw, try_number):
     Shapes (shared by admin preview and the student API):
       {"status": "invalid", "guidance", "incomplete"}       no try consumed
       {"status": "correct", "outcome": "independent"|"assisted"}
-      {"status": "retry", "hint": {"code", "message"}}      first wrong try
+      {"status": "retry", "hint": {"code", "message"}}      wrong, with another try left
       {"status": "revealed", "outcome": "incorrect", "answer", "solution"}
+    An input with a "second_hint" (guided steps) is revealed on the third wrong try, others on the second.
     The returned "grade" key holds the GradeResult for persistence and is not sent to clients.
     """
     try:
@@ -249,5 +250,8 @@ def evaluate_try(input_def, raw, try_number):
     if try_number == 1:
         hint = result.hint or {'code': None, 'message': input_def['default_hint']}
         return {'status': 'retry', 'hint': {'code': hint['code'], 'message': hint['message']}, 'grade': result}
+    if try_number == 2 and 'second_hint' in input_def:
+        code = result.hint['code'] if result.hint else None
+        return {'status': 'retry', 'hint': {'code': code, 'message': input_def['second_hint']}, 'grade': result}
     return {'status': 'revealed', 'outcome': 'incorrect', 'answer': input_def['answers'][0],
             'solution': input_def['solution'], 'grade': result}

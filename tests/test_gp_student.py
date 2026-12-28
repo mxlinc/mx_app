@@ -15,7 +15,7 @@ from models import AUnit, GPAttempt, GPExercise, GPResponse, MyWorkList, UserTab
 from qb import qb_bp, question_bp
 
 EXAMPLE = json.loads((Path(__file__).resolve().parents[1] / 'Client' / 'GP_EXAMPLE.json').read_text(encoding='utf-8'))
-STRICT = {'Q02'}
+GUIDED = {'Q02'}
 CORRECT = {
     'Q01': [('triangle', '36'), ('rectangle', '60'), ('total', '96')],
     'Q02': [('q_tens', '1'), ('product1', '12'), ('bring_down', '36'), ('q_ones', '3'), ('product2', '36'), ('remainder', '0')],
@@ -85,9 +85,9 @@ class GPStudentTests(unittest.TestCase):
         return response
 
     def answer_question(self, question_id):
-        """Answer every input correctly (all at once, or box by box for strict), then press Next."""
+        """Answer every input correctly (all at once, or step by step when guided), then press Next."""
         pairs = CORRECT[question_id]
-        batches = [[pair] for pair in pairs] if question_id in STRICT else [pairs]
+        batches = [[pair] for pair in pairs] if question_id in GUIDED else [pairs]
         last = None
         for batch in batches:
             last = self.check(question_id, dict(batch))
@@ -152,18 +152,38 @@ class GPStudentTests(unittest.TestCase):
         self.assertEqual(outcome_counts(self.attempt().id), {'independent': 1, 'assisted': 1, 'incorrect': 1})
         self.assertIn('In Progress [2 of 4]', self.client.get('/student-new').get_data(as_text=True))
 
-    def test_strict_questions_check_as_you_go(self):
+    def test_guided_question_gives_two_hints_then_the_answer(self):
         self.launch()
         self.answer_question('Q01')
-        self.assertEqual(self.attempt().state['question_index'], 1)
-        # Only the current box is graded; later boxes are ignored until their turn.
+        # Only the current step is graded; later boxes are ignored until their turn.
         first = self.check('Q02', {'q_tens': '5', 'product1': '12'}).json['result']
         self.assertEqual(list(first['results']), ['q_tens'])
-        revealed = self.check('Q02', {'q_tens': '6'}).json['result']['results']['q_tens']
-        self.assertEqual((revealed['status'], revealed['answer']), ('revealed', 1))
-        self.assertEqual(self.check('Q02', {'product1': '12'}).json['result']['results']['product1']['status'], 'correct')
-        wrong = GPResponse.query.filter_by(input_id='q_tens').order_by(GPResponse.try_number).all()
-        self.assertEqual([(r.submitted, r.outcome, r.revealed_answer) for r in wrong], [('5', None, None), ('6', 'incorrect', 1)])
+        self.assertEqual(first['results']['q_tens']['hint']['code'], 'OVERESTIMATE')
+        # The same wrong answer counts as a new try and earns the stronger hint.
+        second = self.check('Q02', {'q_tens': '5'}).json['result']['results']['q_tens']
+        self.assertEqual((second['status'], second['hint']['message']),
+                         ('retry', '$12 \\times 1 = 12$, and $12 \\times 2 = 24$ is too big.'))
+        third = self.check('Q02', {'q_tens': '5'}).json['result']
+        self.assertEqual((third['results']['q_tens']['status'], third['results']['q_tens']['answer']), ('revealed', 1))
+        self.assertEqual(third['step'], {'index': 1, 'ask': 'What do you get?\n12 × 1 = ?'})
+        saved = GPResponse.query.filter_by(input_id='q_tens').order_by(GPResponse.try_number).all()
+        self.assertEqual([(r.try_number, r.mistake_code, r.outcome) for r in saved],
+                         [(1, 'OVERESTIMATE', None), (2, 'OVERESTIMATE', None), (3, None, 'incorrect')])
+
+        self.login(self.admin)
+        work = self.client.get(f'/unit/api/finetune-work?student_id={self.student.id}').json
+        self.assertEqual(work['units'][0]['items'][0]['score'],
+                         'I 3 (100%) · A 0 (0%) · X 0 (0%) of 3 · 1 of 6 guided answers shown')
+
+    def test_guided_steps_send_each_question_only_when_reached(self):
+        self.launch()
+        page = self.answer_question('Q01').json['next']['question']
+        self.assertEqual(['ask' in step for step in page['steps']], [True] + [False] * 5)
+        self.assertEqual([i['digits'] for i in page['inputs']], [1, 2, 2, 1, 2, 1])
+        self.check('Q02', {'q_tens': '1'})
+        html = self.launch().get_data(as_text=True)
+        self.assertIn('How many times does 12 go into 15?', html)
+        self.assertNotIn('go into 36', html)
 
     def test_reset_keeps_history_and_starts_a_fresh_attempt_on_the_latest_version(self):
         self.launch()
@@ -222,7 +242,7 @@ class GPStudentTests(unittest.TestCase):
         work = self.client.get(f'/unit/api/finetune-work?student_id={self.student.id}').json
         row = work['units'][0]['items'][0]
         self.assertEqual((row['type'], row['progress']), ('gp', 'Completed'))
-        self.assertEqual(row['score'], 'I 15 (100%) · A 0 (0%) · X 0 (0%) of 15')
+        self.assertEqual(row['score'], 'I 9 (100%) · A 0 (0%) · X 0 (0%) of 9 · 0 of 6 guided answers shown')
         self.assertEqual(self.client.get(f'/gp/admin/attempts?student={self.student.id}&gp=GP-0001').status_code, 200)
 
     def test_legacy_pending_disclosure_is_settled_on_launch(self):

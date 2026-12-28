@@ -55,17 +55,19 @@ Open a dedicated full page in the same tab. Show only **← Back**, the title, *
 
 ## 4. Input and feedback rules
 
-A logical answer is one independently graded response, even when displayed as several boxes. Each question checks its answers in one of two ways, set by `input_sequence`:
+A logical answer is one independently graded response, even when displayed as several boxes. Each question checks its answers in one of two ways:
 
-- **`free` (default) — check at the end.** Every unresolved box is editable in any order. Tab and leaving a box never check anything. **Next** stays disabled until every box is filled and every choice is selected; pressing it (or Enter when all are filled) checks all unresolved answers together.
-- **`strict` — check as you go** (step-by-step work such as long division). Only the next box in `inputs` order is editable. It is checked when completed and the student presses Enter, Tab or leaves it (selecting a choice checks it at once). **Next** appears only after the last box is resolved.
+- **Check at the end** (default). Every unresolved box is editable in any order. Tab and leaving a box never check anything. **Next** stays disabled until every box is filled and every choice is selected; pressing it (or Enter when all are filled) checks all unresolved answers together.
+- **Guided steps** (questions with `steps`, for step-by-step work such as long division). The player asks one step's question at a time, points an arrow at its box and highlights the matching checklist line. The step is checked as soon as every digit is typed or a choice is selected; a **Check** button appears for a shorter answer. Later boxes stay hidden, and their questions are not sent to the student until reached. **Next** appears after the last step.
+
+Guided steps give three tries. The first wrong answer shows its hint and the second shows the stronger `second_hint`; each clears the box, and repeating the same wrong answer counts as a new try. The third fills in the answer with its worked solution and waits for **Got it**. Guided questions report completion and the number of answers shown, never a score. The table below describes check-at-the-end questions; formatting guidance applies to both.
 
 | Event | Required behaviour |
 |---|---|
 | Any checked answer empty, incomplete, malformed or outside permitted input constraints | Check nothing and consume no attempt. Give guidance for each such box, including for a zero denominator. |
 | Correct first answer | Save as independent and lock with ✓. |
 | First valid incorrect answer | Save the response, highlight the box and show the first matching hint or the default hint. Allow one retry of that box. |
-| Unchanged incorrect value on retry | Consume no attempt; ask the student to change it (strict mode ignores an unchanged value on blur). |
+| Unchanged incorrect value on retry | Consume no attempt; ask the student to change it. |
 | Correct retry | Save as assisted and lock with ✓. |
 | Second valid incorrect answer | Save as incorrect, reveal and lock the answer and show its worked solution. |
 | All answers resolved | Show **Next**; the click moves to the next question or completes the GP. |
@@ -85,8 +87,6 @@ A logical answer is one independently graded response, even when displayed as se
 | `sign_error: true` | equals the negation of an accepted answer |
 
 For `choice` inputs only `equals: "<option id>"` and `any_of: ["<option id>", …]` are valid; the validator rejects the other conditions.
-
-- `input_sequence` defaults to `free` (check at the end). `strict` (check as you go) follows the `inputs` array order.
 
 ## 5. Rendering and validation
 
@@ -126,7 +126,6 @@ Proposed data contract for a triangle above a rectangle. The first two answers a
   "questions": [{
     "id": "Q01",
     "instruction": "Write each area inside its shape. Then add the areas.",
-    "input_sequence": "strict",
     "visual": {
       "description": "A triangle of height 6 cm shares its 12 cm base with a rectangle of height 5 cm.",
       "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 285'><path d='M30 135 L150 15 L270 135 V235 H30 Z' fill='none' stroke='black' stroke-width='2'/><path d='M30 135 H270' stroke='black' stroke-dasharray='5 4'/><path d='M150 15 H290 M270 135 H290 M270 235 H290 M285 15 V235' stroke='gray' fill='none'/><text x='295' y='82'>6 cm</text><text x='295' y='190'>5 cm</text><text x='128' y='260'>12 cm</text><text x='171' y='107'>cm²</text><text x='171' y='192'>cm²</text></svg>"
@@ -172,7 +171,7 @@ Reject empty exercises, duplicate IDs within their scope, missing or duplicated 
 
 Persist response and state changes atomically. Use unique submission IDs and server checks to prevent double counting, skipped questions or extra retries. Retain original wrong responses separately from revealed answers.
 
-Admin can inspect all attempt details, elapsed time, feedback and history. Show independent, assisted and incorrect counts and percentages using resolved logical answers as the denominator. Show progress separately and no percentage before the first resolution. No weighted score.
+Admin can inspect all attempt details, elapsed time, feedback and history. Show independent, assisted and incorrect counts and percentages using resolved logical answers as the denominator. Show progress separately and no percentage before the first resolution. No weighted score. Guided questions are left out of these percentages; show `2 of 45 guided answers shown` instead.
 
 - Fine-Tune lists GP rows with type `gp` and their own icon. The Score column shows a summary such as `I 5 · A 2 · X 1 (of 8 resolved)` with percentages. The Incorrect column shows progress, such as `Q3 of 10`, or `Completed`. The row's link opens the admin preview of the pinned version, not the student page.
 - An attempt detail page at `/gp/admin/attempts?student=<id>&gp=<code>` lists all attempts, newest first, with version, started and completed times and elapsed time. Under each question it shows every logical answer, and for each try: the value, mistake code, hint shown, outcome and timestamps. The revealed answer appears separately from wrong responses.
@@ -181,8 +180,8 @@ Admin can inspect all attempt details, elapsed time, feedback and history. Show 
 ## 8. Acceptance checks
 
 - Import, edit, preview and publish. Reject unsafe SVG and malformed input references. Verify preview creates no student attempts.
-- Test a strict long division sequence and a free-order composite shape. Verify alignment on desktop and mobile and a single submission for Tab plus blur.
-- Test grouped input transitions, invalid formatting, equivalent and simplified fractions, targeted and fallback hints, and retry blocking in free mode.
+- Test a guided long division sequence and a free-order composite shape. Verify alignment on desktop and mobile.
+- Test grouped input transitions, invalid formatting, equivalent and simplified fractions, targeted and fallback hints, and retry blocking in check-at-the-end questions.
 - Refresh during retry and disclosure. Confirm no lost attempts or bypassed Next. Test Back, restored list position, two-second completion return and blocked reopening.
 - Publish a revision mid-attempt. Verify original content on resume and preserved history. Verify one outcome of each kind yields three equal shares.
 - Verify the Fine-Tune status rules, session-derived identity (another student's direct URL is blocked) and that only `admin_new` can author.

@@ -188,8 +188,8 @@ def gp_preview_grade():
     data = _json_body()
     input_def = data.get('input')
     try_number = data.get('try')
-    if not isinstance(input_def, dict) or try_number not in (1, 2):
-        raise GPError(400, 'Send {"input": {...}, "raw": ..., "try": 1 or 2}.')
+    if not isinstance(input_def, dict) or try_number not in (1, 2, 3):
+        raise GPError(400, 'Send {"input": {...}, "raw": ..., "try": 1, 2 or 3}.')
     try:
         result = evaluate_try(input_def, data.get('raw'), try_number)
     except (KeyError, TypeError, ValueError):
@@ -218,7 +218,7 @@ def gp_version_preview(code):
 @gp_bp.get('/gp/admin/attempts')
 @admin_page
 def gp_admin_attempts():
-    from gp.attempts import outcome_counts, progress_label, score_label
+    from gp.attempts import progress_label, result_label
     student = db.session.get(UserTable, request.args.get('student', type=int) or 0)
     exercise = GPExercise.query.filter_by(code=request.args.get('gp', '')).first()
     if not student or not exercise:
@@ -238,7 +238,7 @@ def gp_admin_attempts():
             'attempt': attempt,
             'version': version.version,
             'progress': progress_label(attempt, len(questions)),
-            'score': score_label(outcome_counts(attempt.id)),
+            'score': result_label(attempt, version.document),
             'elapsed': end - attempt.started_at if end and attempt.started_at else None,
             'questions': [{
                 'id': q['id'], 'instruction': q['instruction'],

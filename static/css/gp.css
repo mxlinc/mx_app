@@ -138,3 +138,65 @@
 .gp-option[data-state="selected"], .gp-region[data-state="selected"] { border-color: var(--gp-focus); border-style: solid; }
 .gp-option[data-state="selected"] { background: rgba(31, 95, 191, 0.08); }
 .gp-actions[hidden] { display: none; }
+
+/* Guided steps: diagram on the left; checklist and the current question on the right. */
+.gp-guided {
+  display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); grid-template-rows: auto auto 1fr;
+  grid-template-areas: "title title" "visual list" "visual panel"; column-gap: 2.5rem;
+}
+.gp-guided .gp-instruction { grid-area: title; }
+.gp-guided .gp-visual { grid-area: visual; container-type: inline-size; margin: 0; align-self: start; }
+.gp-guided .gp-panel { grid-area: panel; }
+.gp-guided [hidden] { display: none; }
+
+.gp-checklist { grid-area: list; list-style: none; margin: 0 0 1.5rem; padding: 0; font-size: 1.05rem; line-height: 1.5; }
+.gp-checklist li { padding: 0.15rem 0.6rem; margin-bottom: 0.25rem; color: var(--gp-muted); border-radius: 4px; }
+.gp-checklist li::before { content: "○"; display: inline-block; width: 1.5em; }
+.gp-checklist li[data-state="done"]::before { content: "✓"; color: var(--gp-correct); font-weight: 700; }
+.gp-checklist li[data-state="current"] { background: #ffec3d; color: var(--gp-ink); font-weight: 700; }
+.gp-checklist li[data-state="current"]::before { content: "➜"; }
+
+.gp-step-count { color: var(--gp-muted); font-size: 0.95rem; }
+.gp-ask { font-size: 1.6rem; font-weight: 700; line-height: 1.35; white-space: pre-line; }
+.gp-guided .gp-feedback { margin-top: 1rem; font-size: 1.15rem; line-height: 1.5; }
+
+.gp-arrow { position: absolute; inset: 0; pointer-events: none; }
+.gp-arrow > svg { display: block; width: 100%; height: 100%; }
+.gp-arrow-line { fill: none; stroke: #d35400; stroke-width: 3; stroke-dasharray: 6 4; }
+.gp-arrow-head { fill: #d35400; }
+@media (prefers-reduced-motion: no-preference) {
+  .gp-arrow-line { animation: gp-arrow-flow 0.8s linear infinite; }
+  @keyframes gp-arrow-flow { to { stroke-dashoffset: -10; } }
+}
+
+/* Finished digits look written on the page; only the current box looks like a box. */
+.gp-guided .gp-overlay .gp-widget {
+  box-sizing: border-box; border: 2px solid transparent; border-radius: 6px; justify-content: flex-start; gap: 0;
+}
+.gp-guided .gp-overlay .gp-box {
+  flex: none; box-sizing: border-box; height: 100%; padding: 0; border: 0; outline: 0; background: transparent;
+  text-align: left; font-family: "Courier New", monospace; font-weight: 700; line-height: 1; color: #1f4e79;
+}
+.gp-guided .gp-overlay .gp-widget:not([data-state="correct"]):not([data-state="revealed"]) {
+  background: #fff; border-color: var(--gp-focus); box-shadow: 0 0 0 3px rgba(31, 95, 191, 0.2);
+}
+.gp-guided .gp-visual .gp-overlay .gp-widget[data-state="retry"]:not([data-state="correct"]) { border-color: var(--gp-wrong); box-shadow: 0 0 0 3px rgba(179, 38, 30, 0.18); }
+.gp-guided .gp-overlay .gp-widget[data-state="revealed"] .gp-box { color: var(--gp-reveal); }
+.gp-guided .gp-overlay .gp-widget[data-state="revealed"] { background: #fff4d6; }
+.gp-guided .gp-overlay .gp-mark { display: none; }
+
+@media (max-width: 700px) {
+  .gp-play-main:has(.gp-guided) { padding-top: 0.75rem; justify-content: flex-start; }
+  .gp-guided { display: flex; flex-direction: column; }
+  .gp-guided .gp-instruction { margin-bottom: 0.4rem; font-size: 1.05rem; }
+  /* The question stays in view above the diagram, even with the keyboard open. */
+  .gp-guided .gp-panel {
+    order: 1; position: sticky; top: 0; z-index: 5; background: #fff; padding: 0.4rem 0 0.75rem;
+    border-bottom: 1px solid var(--gp-line); margin-bottom: 0.75rem;
+  }
+  .gp-guided .gp-visual { order: 2; align-self: center; }
+  .gp-guided .gp-overlay { scroll-margin: 14rem 0 3rem; }
+  .gp-checklist { order: 3; margin-top: 1rem; }
+  .gp-ask { font-size: 1.3rem; }
+  .gp-guided .gp-feedback { margin-top: 0.6rem; padding: 0.5rem 0.75rem; font-size: 1.05rem; }
+}

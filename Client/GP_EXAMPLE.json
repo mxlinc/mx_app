@@ -45,12 +45,20 @@
     {
       "id": "Q02",
       "objective": "Divide a three-digit number by a two-digit number using long division",
-      "instruction": "Divide 156 by 12. Fill in each box in order.",
-      "input_sequence": "strict",
+      "instruction": "Use long division to solve 156 ÷ 12.",
+      "checklist": ["How many times?", "What do you get?", "How much is left?"],
       "visual": {
-        "description": "Long division layout for 156 divided by 12 with boxes for the quotient digits, the two products, the brought-down number and the remainder.",
-        "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 265'><g font-family='monospace' font-size='28' text-anchor='middle'><text x='75' y='82'>12</text><text x='130' y='82'>1</text><text x='160' y='82'>5</text><text x='190' y='82'>6</text><text x='105' y='122'>−</text><text x='135' y='208'>−</text></g><path d='M100 92 Q114 72 100 52 H215' fill='none' stroke='black' stroke-width='2'/><path d='M115 136 H205 M145 222 H205' stroke='black' stroke-width='2'/></svg>"
+        "description": "Long division: 156 divided by 12. The answer goes on top and the working goes underneath.",
+        "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 265'><g font-family='monospace' font-size='28' text-anchor='middle'><text x='75' y='82'>12</text><text x='130' y='82'>1</text><text x='160' y='82'>5</text><text x='190' y='82'>6</text></g><path d='M100 92 Q114 72 100 52 H215' fill='none' stroke='black' stroke-width='2'/><g id='subtract1' font-family='monospace' font-size='28' text-anchor='middle'><text x='105' y='122'>−</text><path d='M115 136 H205' stroke='black' stroke-width='2'/></g><g id='subtract2' font-family='monospace' font-size='28' text-anchor='middle'><text x='135' y='208'>−</text><path d='M145 222 H205' stroke='black' stroke-width='2'/></g></svg>"
       },
+      "steps": [
+        {"ask": "How many times does 12 go into 15?", "inputs": ["q_tens"], "prompt": "How many times?", "arrow_from": {"x": 250, "y": 29}},
+        {"ask": "What do you get?\n12 × 1 = ?", "inputs": ["product1"], "prompt": "What do you get?", "arrow_from": {"x": 250, "y": 113}},
+        {"ask": "How much is left from 15?\nThen bring down the 6.", "inputs": ["bring_down"], "prompt": "How much is left?", "arrow_from": {"x": 250, "y": 159}, "show": ["subtract1"]},
+        {"ask": "How many times does 12 go into 36?", "inputs": ["q_ones"], "prompt": "How many times?", "arrow_from": {"x": 250, "y": 29}},
+        {"ask": "What do you get?\n12 × 3 = ?", "inputs": ["product2"], "prompt": "What do you get?", "arrow_from": {"x": 250, "y": 199}},
+        {"ask": "How much is left?\n36 − 36 = ?", "inputs": ["remainder"], "prompt": "How much is left?", "arrow_from": {"x": 250, "y": 244}, "show": ["subtract2"]}
+      ],
       "inputs": [
         {
           "id": "q_tens", "label": "Quotient tens digit", "type": "integer",
@@ -58,6 +66,7 @@
           "answers": [1],
           "hints": [{"between": {"min": 2, "max": 9}, "code": "OVERESTIMATE", "message": "$2 \\times 12 = 24$, which is more than 15."}],
           "default_hint": "How many times does 12 go into 15?",
+          "second_hint": "$12 \\times 1 = 12$, and $12 \\times 2 = 24$ is too big.",
           "solution": "12 goes into 15 once, so the tens digit is 1."
         },
         {
@@ -66,6 +75,7 @@
           "answers": [12],
           "hints": [{"equals": 15, "code": "COPIED_DIVIDEND", "message": "Multiply the quotient digit by the divisor: $1 \\times 12$."}],
           "default_hint": "Multiply the digit you just wrote by 12.",
+          "second_hint": "Any number times 1 stays the same. What is $12 \\times 1$?",
           "solution": "$1 \\times 12 = 12$."
         },
         {
@@ -74,6 +84,7 @@
           "answers": [36],
           "hints": [{"equals": 3, "code": "NO_BRING_DOWN", "message": "After $15 - 12 = 3$, bring down the 6 next to the 3."}],
           "default_hint": "Subtract, then bring down the next digit of 156.",
+          "second_hint": "$15 - 12 = 3$. Write the 6 next to the 3.",
           "solution": "$15 - 12 = 3$; bring down 6 to make 36."
         },
         {
@@ -85,6 +96,7 @@
             {"any_of": [1, 2], "code": "UNDERESTIMATE", "message": "What is left after subtracting must be less than 12."}
           ],
           "default_hint": "How many times does 12 go into 36?",
+          "second_hint": "Count by 12s: 12, 24, 36. How many 12s is that?",
           "solution": "$3 \\times 12 = 36$, so the ones digit is 3."
         },
         {
@@ -92,6 +104,7 @@
           "overlay": {"x": 147, "y": 182, "width": 56, "height": 34},
           "answers": [36],
           "default_hint": "Multiply the ones digit of the quotient by 12.",
+          "second_hint": "$10 \\times 3 = 30$ and $2 \\times 3 = 6$. Add them.",
           "solution": "$3 \\times 12 = 36$."
         },
         {
@@ -99,6 +112,7 @@
           "overlay": {"x": 177, "y": 228, "width": 26, "height": 32},
           "answers": [0],
           "default_hint": "Subtract the second product from 36.",
+          "second_hint": "The two numbers are the same, so nothing is left. Which number means nothing?",
           "solution": "$36 - 36 = 0$, so $156 \\div 12 = 13$ with no remainder."
         }
       ]

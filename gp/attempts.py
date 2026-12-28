@@ -1,7 +1,8 @@
 """Student GP attempts: launch, check a question's answers, acknowledge, advance and complete.
 
 The student fills every box of a question and presses Next; the server grades all unresolved
-answers together. Every graded try and its state change are saved in one transaction.
+answers together. In a guided question (one with "steps") only the current step is graded, as soon
+as the student fills it. Every graded try and its state change are saved in one transaction.
 
 attempt.state = {
   "rev": int,                       # bumped on every change; stale clients get 409
@@ -23,7 +24,7 @@ from gp.svg import sanitize_svg
 
 STUDENT_ROLES = ('student_new', 'new')
 PUBLIC_INPUT_KEYS = ('id', 'label', 'type', 'overlay')
-PUBLIC_QUESTION_KEYS = ('id', 'instruction', 'input_sequence', 'visual', 'content')
+PUBLIC_QUESTION_KEYS = ('id', 'instruction', 'checklist', 'visual', 'content')
 
 
 def _now():
@@ -32,15 +33,33 @@ def _now():
 
 # ── Public content ───────────────────────────────────────────────────────
 
-def public_question(question):
-    """Question content safe to send to students: no answers, hints or solutions."""
+def current_step(question, inputs):
+    """Index of the first step with an unresolved input, or None when every step is resolved."""
+    for index, step in enumerate(question['steps']):
+        if any(inputs[input_id]['status'] != 'resolved' for input_id in step['inputs']):
+            return index
+    return None
+
+
+def public_question(question, inputs):
+    """Question content safe to send to students: no answers, hints or solutions.
+
+    A later step's question can give away an earlier answer ("How many times does 3 go into 12?"),
+    so ``ask`` is sent only for the steps the student has reached.
+    """
     public = {key: question[key] for key in PUBLIC_QUESTION_KEYS if key in question}
     public['inputs'] = []
     for input_def in question['inputs']:
         item = {key: input_def[key] for key in PUBLIC_INPUT_KEYS if key in input_def}
         if 'options' in input_def:
             item['options'] = [{k: o[k] for k in ('id', 'label', 'region') if k in o} for o in input_def['options']]
+        if 'steps' in question and input_def['type'] == 'integer':
+            item['digits'] = max(len(str(answer)) for answer in input_def['answers'])  # check once this many are typed
         public['inputs'].append(item)
+    if 'steps' in question:
+        reached = current_step(question, inputs)
+        public['steps'] = [step if reached is None or index <= reached else {k: v for k, v in step.items() if k != 'ask'}
+                           for index, step in enumerate(question['steps'])]
     return public
 
 
@@ -139,7 +158,7 @@ def page_payload(exercise, attempt):
         'title': version.document['title'],
         'total': len(questions),
         'index': attempt.state['question_index'],
-        'question': public_question(question),
+        'question': public_question(question, attempt.state['inputs']),
         'svg': question_svg(question),
         'state': client_state(attempt.state),
         'rev': attempt.state['rev'],
@@ -205,7 +224,8 @@ def check(user, code, data):
 
     Each answer keeps its own single retry: correct answers lock, a first wrong answer gets its
     hint, and a second wrong answer is revealed with its solution. If any answer is empty or
-    malformed nothing is graded and no try is used.
+    malformed nothing is graded and no try is used. A guided question grades only its current step,
+    gives a second hint before revealing, and counts a repeated wrong answer as a new try.
     """
     exercise, attempt, work = _locked_attempt(user, code)
     version = db.session.get(GPVersion, attempt.version_id)
@@ -227,9 +247,11 @@ def check(user, code, data):
     if not isinstance(answers, dict):
         raise GPError(400, 'answers must be an object of input id to value.')
 
+    guided = 'steps' in question
     open_inputs = [i for i in question['inputs'] if state['inputs'][i['id']]['status'] != 'resolved']
-    if question.get('input_sequence') == 'strict':
-        open_inputs = open_inputs[:1]  # check as you go: only the current box
+    if guided:
+        step = question['steps'][current_step(question, state['inputs'])]
+        open_inputs = [i for i in open_inputs if i['id'] in step['inputs']]
     invalid = []
     for input_def in open_inputs:
         entry = state['inputs'][input_def['id']]
@@ -238,7 +260,7 @@ def check(user, code, data):
         except InvalidSubmission as exc:
             invalid.append({'input': input_def['id'], 'guidance': exc.guidance})
             continue
-        if entry['status'] == 'retry' and written == entry['last']:
+        if not guided and entry['status'] == 'retry' and written == entry['last']:
             invalid.append({'input': input_def['id'], 'guidance': 'Change this answer to try again.'})
     if invalid:
         return _invalid(state, invalid)
@@ -286,10 +308,12 @@ def check(user, code, data):
     attempt.last_activity_at = _now()
     db.session.add_all(responses)
     db.session.commit()
-    return _response_payload(exercise, attempt, NOT_ADVANCED, {
-        'status': 'graded', 'results': results, 'question_done': state['question_done'],
-        'feedback': state['feedback'],
-    })
+    result = {'status': 'graded', 'results': results, 'question_done': state['question_done'],
+              'feedback': state['feedback']}
+    if guided and not state['question_done']:
+        reached = current_step(question, inputs)
+        result['step'] = {'index': reached, 'ask': question['steps'][reached]['ask']}
+    return _response_payload(exercise, attempt, NOT_ADVANCED, result)
 
 
 def acknowledge(user, code, data):
@@ -332,10 +356,12 @@ def reset_for_student(student, exercise):
     return attempt
 
 
-def outcome_counts(attempt_id):
-    rows = (db.session.query(GPResponse.outcome, db.func.count())
-            .filter(GPResponse.attempt_id == attempt_id, GPResponse.outcome.isnot(None))
-            .group_by(GPResponse.outcome).all())
+def outcome_counts(attempt_id, question_ids=None):
+    query = (db.session.query(GPResponse.outcome, db.func.count())
+             .filter(GPResponse.attempt_id == attempt_id, GPResponse.outcome.isnot(None)))
+    if question_ids is not None:
+        query = query.filter(GPResponse.question_id.in_(question_ids))
+    rows = query.group_by(GPResponse.outcome).all()
     counts = {'independent': 0, 'assisted': 0, 'incorrect': 0}
     counts.update({outcome: count for outcome, count in rows})
     return counts
@@ -358,3 +384,15 @@ def score_label(counts):
     return (f"I {counts['independent']} ({pct(counts['independent'])}%) · "
             f"A {counts['assisted']} ({pct(counts['assisted'])}%) · "
             f"X {counts['incorrect']} ({pct(counts['incorrect'])}%) of {resolved}")
+
+
+def result_label(attempt, document):
+    """Admin summary: a score for ordinary questions, and only the answers shown for guided ones."""
+    guided = [q for q in document['questions'] if 'steps' in q]
+    scored = [q['id'] for q in document['questions'] if 'steps' not in q]
+    labels = [score_label(outcome_counts(attempt.id, scored))] if scored else []
+    if guided:
+        counts = outcome_counts(attempt.id, [q['id'] for q in guided])
+        if sum(counts.values()):
+            labels.append(f"{counts['incorrect']} of {sum(len(q['inputs']) for q in guided)} guided answers shown")
+    return ' · '.join(label for label in labels if label) or None

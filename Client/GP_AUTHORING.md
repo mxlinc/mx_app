@@ -4,7 +4,7 @@ This is the contract for GP documents and the GP upload API. It is used by human
 `/mx-create-gp` skill and the server validator. Keep it in step with:
 
 - Schema: [`static/schemas/gp-1.0.schema.json`](../static/schemas/gp-1.0.schema.json) (structure)
-- Example: [`GP_EXAMPLE.json`](GP_EXAMPLE.json) (every input type, both orders, overlays, regions)
+- Example: [`GP_EXAMPLE.json`](GP_EXAMPLE.json) (every input type, a guided question, overlays, regions)
 - Product requirements: [`GP-Requirements.md`](../GP-Requirements.md)
 
 A document is valid only if it passes the JSON Schema **and** every rule in
@@ -14,9 +14,10 @@ A document is valid only if it passes the JSON Schema **and** every rule in
 
 ```text
 { schema_version: "1.0", title, objectives?, questions: [question, …] }
-question = { id, objective?, instruction, input_sequence?, visual?, content?, inputs: [input, …] }
+question = { id, objective?, instruction, visual?, content?, inputs: [input, …], steps?: [step, …], checklist? }
+step     = { ask, inputs: [input id, …], prompt?, arrow_from?: {x, y}, show?: [svg id, …] }
 visual   = { description, svg }
-input    = { id, label, type, answers, default_hint, solution, hints?, overlay?,
+input    = { id, label, type, answers, default_hint, solution, hints?, second_hint?, overlay?,
              tolerance?, mode?, proper?, options? }
 option   = { id, label, region? }
 hint     = { <one condition>, code, message }
@@ -26,14 +27,46 @@ hint     = { <one condition>, code, message }
   Never put them in the document.
 - IDs (`question.id`, `input.id`, `option.id`) use letters, digits and underscores and start
   with a letter. Hint `code` values are `UPPER_SNAKE_CASE`.
-- `input_sequence` sets how a question is checked:
-  - `free` (default) — **check at the end**: the student fills every box in any order and
-    presses **Next**; all answers are checked together, with numbered hints for wrong ones.
-  - `strict` — **check as you go**: boxes unlock one at a time in `inputs` order and each is
-    checked as soon as it is completed. Use it for step-by-step work where each step builds on
-    the previous one (long division, multi-step calculations), so an early mistake is caught
-    before the student builds on it.
+- A question is checked in one of two ways:
+  - **At the end** (no `steps`): the student fills every box in any order and presses **Next**;
+    all answers are checked together, with numbered hints for wrong ones.
+  - **Guided** (with `steps`): one step at a time, for work where each step builds on the
+    previous one. See [Guided steps](#guided-steps).
 - `objectives` and `objective` are informational and help reviewers map questions to goals.
+
+## Guided steps
+
+Use `steps` for procedures such as long division or multi-digit multiplication. The player shows
+one question at a time with an arrow to the box, checks it as soon as every digit is typed, and
+then moves on. Boxes of later steps stay hidden.
+
+| Key | Meaning |
+|---|---|
+| `ask` | The question for this step, for example `"How many times does 3 go into 7?"`. |
+| `inputs` | The boxes that answer it. Usually one; use two for "write 2, carry 4". |
+| `prompt` | The line of the question's `checklist` to highlight. The ticks restart when the prompts start again, so each round of a repeated procedure looks the same. |
+| `arrow_from` | Where the arrow starts, in viewBox units. It ends at the current box. Leave it out for no arrow. |
+| `show` | Ids of SVG elements that stay hidden until this step starts, such as a minus sign and its line. |
+
+- Every input belongs to exactly one step, and every input needs a `second_hint`.
+- **Three tries.** First wrong answer: the matching hint or `default_hint`. Second: `second_hint`,
+  which should show the working ("3 × 2 = 6, and 3 × 3 = 9 is too big"). Third: the answer is
+  filled in with its `solution`, and the student presses **Got it**. The box clears after each
+  wrong answer, and repeating the same wrong answer counts as a new try.
+- `content` lines appear only during the step that uses their input. Use one for a `choice` step.
+- Guided questions report completion, not a score. Admins also see how many answers had to be shown.
+- An `ask` may use earlier answers; students receive it only when they reach that step. Never put
+  an answer in `instruction`, a `label` or `visual.description`.
+
+**Do not write long division by hand.** Generate it, then check it:
+
+```powershell
+.\venv\Scripts\python.exe .github\skills\mx-create-gp\gp_tool.py long-division gp_drafts\division.json 36/2 65/5 72/3 --title "Long division"
+```
+
+It supports a two-digit number divided by 2 to 9 with a two-digit answer, something left after the
+first round and no remainder. Generators live in [`gp/generators.py`](../gp/generators.py) and
+return ordinary questions that can be edited afterwards.
 
 ## Input types
 
@@ -91,6 +124,7 @@ the numerator with an `integer` input; a `fraction` input accepts any equivalent
 Every input needs a `default_hint` and a worked `solution`. `hints` is an ordered list of
 targeted feedback; the first matching hint is shown after an incorrect first try, otherwise the
 `default_hint`. After a second incorrect try, the correct answer and `solution` are revealed.
+Guided questions add a `second_hint` and reveal after the third try.
 
 Each hint has exactly one condition, evaluated against the normalized value of that input only:
 
@@ -158,6 +192,9 @@ The server rejects a document that breaks any of these, reporting the question I
 6. `fraction` answers with `proper: true` are proper; `simplest`-mode answers are in simplest
    form; `mixed` answers have a proper fractional part.
 7. `between.min` ≤ `between.max`.
+8. With `steps`, every input is in exactly one step and has a `second_hint`; `prompt` is a
+   `checklist` line; `show` ids exist in the SVG; `arrow_from` lies inside the viewBox. Without
+   `steps`, `second_hint` is not allowed.
 
 Warnings (accepted, shown to the admin): viewBox wider than 400 units, overlapping regions,
 a `choice` with 2 non-true/false options, and unreachable hints.

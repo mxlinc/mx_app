@@ -13,7 +13,7 @@ questions**, check it with the repository's own validator and grader, and upload
 
 - **Learning objectives** (required). Ask for them if missing.
 - **Custom instructions** (optional): grade or level, context or theme, answer types to use or
-  avoid, `strict` or `free` order, number of diagrams, difficulty curve, and so on.
+  avoid, guided steps or check at the end, number of diagrams, difficulty curve, and so on.
 - **Title** (optional). Otherwise derive a short title from the objectives.
 
 ## Default authoring rules (custom instructions override any of these)
@@ -71,9 +71,14 @@ Key rules that are easy to get wrong:
 - `fraction` inputs accept any equivalent fraction in the default mode. To require a specific
   denominator ("write it in twelfths"), print the denominator in the text or diagram and ask
   for the numerator in an `integer` input instead.
-- Choose how each question is checked: leave `input_sequence` unset (`free`, check at the end)
-  for independent answers, and set `"strict"` (check as you go) when each box builds on the
-  previous one, such as long division or multi-step calculations.
+- Choose how each question is checked: at the end (the default) for independent answers, or with
+  guided `steps` when each box builds on the previous one. Read "Guided steps" in
+  `GP_AUTHORING.md` first.
+- **Long division: generate it, never write it by hand.** Run
+  `gp_tool.py long-division gp_drafts\<slug>.json 36/2 72/3 … --title "…"`, then continue from
+  step 3 of the workflow with `--expect-questions N`. A guided GP practises one procedure, so the
+  10-question count and the variety rules do not apply to it. For another repeated procedure
+  (such as 2-digit by 2-digit multiplication), propose adding a generator to `gp/generators.py`.
 - Set each question's `objective` to the full text of the objective it targets, exactly as
   listed in the top-level `objectives`.
 - LaTeX may use any command KaTeX supports (for example `\frac`, `\times`, `\square`).
@@ -129,7 +134,9 @@ Key rules that are easy to get wrong:
 
    Values are typed as a student would: `36`, `0.6`, `10/8` for fractions, `"1 1/4"` (quoted)
    for mixed numbers, an option ID for choices.
-4. **Verify the layout.** Run `gp_tool.py preview gp_drafts\<slug>.json`, open the
+4. **Verify the layout.** For guided steps, run `gp_tool.py play gp_drafts\<slug>.json` and work
+   through it at `http://127.0.0.1:5055/play`; it uses the real student player and a temporary
+   database. Otherwise run `gp_tool.py preview gp_drafts\<slug>.json`, open the
    generated `.preview.html` (use browser tools when available) and confirm that every
    overlay box sits in empty space, every choice region covers its target, and every content
    line, inline input and choice button reads correctly. Re-check after any fix.

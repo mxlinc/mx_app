@@ -52,6 +52,7 @@ _FORBIDDEN_MARKUP_RE = re.compile(r'<!DOCTYPE|<!ENTITY|<\?', re.IGNORECASE)
 class SanitizedSvg:
     svg: str = ''
     view_box: tuple = None
+    ids: set = field(default_factory=set)  # authored (unscoped) ids
     errors: list = field(default_factory=list)
 
 
@@ -155,6 +156,7 @@ def sanitize_svg(svg_text, scope):
     if errors:
         return result
 
+    result.ids = set(ids)
     prefix = f'{scope}-'
     for original, element in ids.items():
         element.set('id', prefix + original)
