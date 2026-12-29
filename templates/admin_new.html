@@ -94,6 +94,61 @@
       font-size: 0.95rem;
       font-weight: 500;
     }
+
+    .dashboard-columns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2rem;
+    }
+
+    .section-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--color-muted);
+      margin: 0 0 0.75rem;
+    }
+
+    .tile-list { display: flex; flex-direction: column; gap: 0.6rem; }
+    .tile > .quick-link-card { height: 100%; }
+
+    .layout-toolbar {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .layout-hint { display: none; margin-right: auto; font-size: 0.85rem; color: var(--color-muted); }
+    .layout-only, .tile-editor { display: none; }
+
+    .editing .layout-hint { display: block; flex-basis: 100%; }
+    .editing .layout-only { display: inline-block; }
+    .editing #btn-edit-layout, .editing .tile > .quick-link-card { display: none; }
+    .editing .tile-editor {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: var(--color-surface);
+      border: 1px dashed var(--color-primary);
+      border-radius: 8px;
+      padding: 0.6rem 0.5rem;
+    }
+    .tile-editor .link-icon { font-size: 1.25rem; }
+    .tile-name { flex: 1; min-width: 0; }
+    .tile-handle { cursor: grab; touch-action: none; padding: 0 0.2rem; color: var(--color-muted); font-size: 1.2rem; }
+    .tile-move {
+      border: 1px solid var(--color-border);
+      border-radius: 4px;
+      background: var(--color-surface);
+      color: var(--color-muted);
+      padding: 0.1rem 0.3rem;
+    }
+    .tile:first-child .tile-move[data-move="up"],
+    .tile:last-child .tile-move[data-move="down"] { opacity: 0.3; pointer-events: none; }
+    .tile.sortable-ghost { opacity: 0.4; }
   </style>
 </head>
 <body>
@@ -104,92 +159,49 @@
   <div class="main-content">
 
     <div id="create-user-success" class="alert alert-success d-none" role="status"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:2rem;">
-
-      <!-- Stack 1: Content -->
+    {% if current_user.user_role == 'admin_new' %}
+    <div class="layout-toolbar">
+      <span class="layout-hint">Drag or use ▲▼ to reorder. Type to rename; leave a name empty to restore the original.</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-edit-layout">&#9999;&#65039; Edit layout</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary layout-only" id="btn-cancel-layout">Cancel</button>
+      <button type="button" class="btn btn-sm btn-primary layout-only" id="btn-save-layout">Save layout</button>
+    </div>
+    <div id="layout-error" class="alert alert-danger d-none" role="alert"></div>
+    {% endif %}
+    <div class="dashboard-columns">
+      {% for section in sections %}
       <div>
-        <h2 style="font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--color-muted);margin:0 0 0.75rem;">Content</h2>
-        <div style="display:flex;flex-direction:column;gap:0.6rem;">
-          <a class="quick-link-card" href="{{ url_for('question.list_questions_page') }}">
-            <span class="link-icon">&#10067;</span>
-            <span class="link-text">Question Bank</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('question.bulk_edit_page') }}">
-            <span class="link-icon">&#9999;&#65039;</span>
-            <span class="link-text">Edit Unused Questions</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('qb.quiz_list_page') }}">
-            <span class="link-icon">&#128221;</span>
-            <span class="link-text">Quizzes</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('lms.lesson_list') }}">
-            <span class="link-icon">&#127910;</span>
-            <span class="link-text">Videos</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('lms.interactions_list') }}">
-            <span class="link-icon">&#127918;</span>
-            <span class="link-text">Interactions</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('lms.units_list') }}">
-            <span class="link-icon">&#128203;</span>
-            <span class="link-text">Units</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('question.upload_page') }}">
-            <span class="link-icon">&#128228;</span>
-            <span class="link-text">Upload Questions</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('upload_jobs.jobs') }}">
-            <span class="link-icon">&#128203;</span>
-            <span class="link-text">Question Upload Jobs</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('upload_jobs.tokens') }}">
-            <span class="link-icon">&#128273;</span>
-            <span class="link-text">Upload API Tokens</span>
-          </a>
+        <h2 class="section-title">{{ section.title }}</h2>
+        <div class="tile-list" data-section="{{ section.key }}">
+          {% for tile in section.tiles %}
+          <div class="tile" data-id="{{ tile.id }}">
+            {% if tile.modal %}
+            <button type="button" class="quick-link-card w-100" data-bs-toggle="modal" data-bs-target="#{{ tile.modal }}">
+              <span class="link-icon">{{ tile.icon }}</span>
+              <span class="link-text">{{ tile.label }}</span>
+            </button>
+            {% else %}
+            <a class="quick-link-card" href="{{ url_for(tile.endpoint) if tile.endpoint else '#' }}"{% if tile.element_id %} id="{{ tile.element_id }}"{% endif %}>
+              <span class="link-icon">{{ tile.icon }}</span>
+              <span class="link-text">{{ tile.label }}</span>
+            </a>
+            {% endif %}
+            {% if current_user.user_role == 'admin_new' %}
+            <div class="tile-editor">
+              <span class="tile-handle" title="Drag to move">&#8597;</span>
+              <span class="link-icon">{{ tile.icon }}</span>
+              <input type="text" class="form-control form-control-sm tile-name" value="{{ tile.label }}"
+                     placeholder="{{ tile.default_label }}" maxlength="{{ max_label_length }}"
+                     aria-label="Name for {{ tile.default_label }}">
+              <button type="button" class="tile-move" data-move="up" aria-label="Move {{ tile.label }} up">&#9650;</button>
+              <button type="button" class="tile-move" data-move="down" aria-label="Move {{ tile.label }} down">&#9660;</button>
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
         </div>
       </div>
-
-      <!-- Stack 2: Actions -->
-      <div>
-        <h2 style="font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--color-muted);margin:0 0 0.75rem;">Actions</h2>
-        <div style="display:flex;flex-direction:column;gap:0.6rem;">
-          {% if current_user.user_role == 'admin_new' %}
-          <button type="button" class="quick-link-card w-100" data-bs-toggle="modal" data-bs-target="#create-user-modal">
-            <span class="link-icon">&#128100;</span>
-            <span class="link-text">Add a New User</span>
-          </button>
-          {% endif %}
-          <a class="quick-link-card" href="#" id="btn-open-create-unit">
-            <span class="link-icon">&#128466;</span>
-            <span class="link-text">Create Unit</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('lms.unit_assign_page') }}">
-            <span class="link-icon">&#127979;</span>
-            <span class="link-text">Assign Unit</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('qb.assign_page') }}">
-            <span class="link-icon">&#128100;</span>
-            <span class="link-text">Quiz Assign</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('lms.unit_finetune_page') }}">
-            <span class="link-icon">&#127891;</span>
-            <span class="link-text">Fine Tune Assignments</span>
-          </a>
-          <a class="quick-link-card" href="#" id="btn-open-review">
-            <span class="link-icon">&#128270;</span>
-            <span class="link-text">Quiz Review</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('lms.latest_report') }}">
-            <span class="link-icon">&#128202;</span>
-            <span class="link-text">Latest Report</span>
-          </a>
-          <a class="quick-link-card" href="{{ url_for('lms.unit_video_quiz_report') }}">
-            <span class="link-icon">&#128202;</span>
-            <span class="link-text">Unit Video Quiz Report</span>
-          </a>
-        </div>
-      </div>
-
+      {% endfor %}
     </div>
 
   </div>
@@ -332,8 +344,61 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  {% if current_user.user_role == 'admin_new' %}
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+  {% endif %}
   <script>
     {% if current_user.user_role == 'admin_new' %}
+    const dashboard = document.querySelector('.main-content');
+    const layoutError = document.getElementById('layout-error');
+
+    document.getElementById('btn-edit-layout').addEventListener('click', () => {
+      dashboard.classList.add('editing');
+      if (window.Sortable) {
+        document.querySelectorAll('.tile-list').forEach(list => {
+          if (!Sortable.get(list)) Sortable.create(list, { animation: 150, handle: '.tile-handle' });
+        });
+      }
+    });
+    // Reloading discards unsaved moves and names.
+    document.getElementById('btn-cancel-layout').addEventListener('click', () => location.reload());
+
+    document.querySelectorAll('.tile-move').forEach(button => {
+      button.addEventListener('click', () => {
+        const tile = button.closest('.tile');
+        if (button.dataset.move === 'up') tile.previousElementSibling?.before(tile);
+        else tile.nextElementSibling?.after(tile);
+        button.focus();
+      });
+    });
+
+    document.getElementById('btn-save-layout').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      layoutError.classList.add('d-none');
+      const payload = { csrf_token: {{ create_user_csrf|tojson }} };
+      document.querySelectorAll('.tile-list').forEach(list => {
+        payload[list.dataset.section] = [...list.querySelectorAll('.tile')].map(tile => ({
+          id: tile.dataset.id,
+          label: tile.querySelector('.tile-name').value
+        }));
+      });
+      try {
+        const response = await fetch({{ url_for('lms.save_dashboard_layout')|tojson }}, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || 'Could not save the layout.');
+        location.reload();
+      } catch (error) {
+        layoutError.textContent = error.message || 'Could not save the layout. Please try again.';
+        layoutError.classList.remove('d-none');
+        button.disabled = false;
+      }
+    });
+
     const createUserForm = document.getElementById('create-user-form');
     const createUserError = document.getElementById('create-user-error');
     const createUserSuccess = document.getElementById('create-user-success');

@@ -1,5 +1,6 @@
 """Tests for creating users from the admin dashboard."""
 
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from db import db
 from lms import lms_bp
+from lms.dashboard import TILES, dashboard_sections, read_layout
 from models import UserTable
 
 
@@ -27,6 +29,7 @@ class AdminCreateUserTests(unittest.TestCase):
         for endpoint in (
             'question.list_questions_page', 'question.bulk_edit_page', 'question.upload_page',
             'qb.quiz_list_page', 'qb.assign_page', 'upload_jobs.jobs', 'upload_jobs.tokens',
+            'gp.gp_list_page',
         ):
             self.app.add_url_rule(f'/test/{endpoint}', endpoint, lambda: '')
         self.context = self.app.app_context()
@@ -104,6 +107,38 @@ class AdminCreateUserTests(unittest.TestCase):
         g.pop('_login_user', None)
         self.assertEqual(self.client.post('/admin-new/users', json=self.payload()).status_code, 401)
         self.assertEqual(UserTable.query.count(), 1)
+
+    def test_dashboard_layout_is_saved_to_file_and_applied(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'layout.json')
+            self.app.config['DASHBOARD_LAYOUT_PATH'] = path
+            payload = {
+                'csrf_token': self.csrf,
+                'content': [{'id': 'guided-practice', 'label': 'Guided Practice (GP)'},
+                            {'id': 'quizzes', 'label': ''}],
+                'actions': [{'id': 'latest-report', 'label': ' <b>Progress</b> '}],
+            }
+            self.assertEqual(self.client.post('/admin-new/layout', json=payload).status_code, 200)
+            self.assertEqual(read_layout(path)['labels'], {'latest-report': '<b>Progress</b>'})
+            sections = dashboard_sections(path, True)
+            content, actions = ([tile['id'] for tile in section['tiles']] for section in sections)
+            # Tiles left out of the file (like ones added later) are still shown.
+            self.assertEqual(len(content), len(TILES['content']))
+            self.assertLess(content.index('guided-practice'), content.index('quizzes'))
+            self.assertEqual(len(actions), len(TILES['actions']))
+            page = self.client.get('/admin-new').data
+            self.assertIn(b'&lt;b&gt;Progress&lt;/b&gt;', page)
+            self.assertNotIn(b'<b>Progress', page)
+
+            for changes, status in (({'csrf_token': 'wrong'}, 403),
+                                    ({'content': [{'id': 'nope', 'label': ''}]}, 400),
+                                    ({'actions': [{'id': 'add-user', 'label': 'x' * 61}]}, 400)):
+                with self.subTest(changes=changes):
+                    response = self.client.post('/admin-new/layout', json={**payload, **changes})
+                    self.assertEqual(response.status_code, status)
+            self.admin.user_role = 'admin'
+            db.session.commit()
+            self.assertEqual(self.client.post('/admin-new/layout', json=payload).status_code, 403)
 
     def test_database_failure_is_reported(self):
         with self.assertLogs('lms.routes', level='ERROR'):

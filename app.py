@@ -7,7 +7,7 @@ from flask_login import LoginManager
 from flask import send_from_directory
 
 # Import configuration and database
-from config import SECRET_KEY, DATABASE_URL, PACKAGE_DATA_PATH, LATEX_RENDERER, QIMAGE_PATH
+from config import SECRET_KEY, DATABASE_URL, PACKAGE_DATA_PATH, LATEX_RENDERER, QIMAGE_PATH, DASHBOARD_LAYOUT_PATH
 from db import db
 from models import UserTable
 
@@ -38,6 +38,7 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
     "pool_reset_on_return": "rollback",  # rollback any open transaction when connection returns to pool
 }
 app.config["LATEX_RENDERER"] = LATEX_RENDERER
+app.config["DASHBOARD_LAYOUT_PATH"] = DASHBOARD_LAYOUT_PATH
 
 # Initialize database
 db.init_app(app)

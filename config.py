@@ -39,3 +39,9 @@ if _on_render:
     QIMAGE_PATH = os.getenv("QIMAGE_PATH", "/data/qimage")
 else:
     QIMAGE_PATH = os.getenv("QIMAGE_PATH", r"C:\OneDrive--MEInc\OneDrive\0000 - Montessori Online\qimage")
+
+# Admin dashboard tile order and names (on the persistent disk so deploys keep it)
+DASHBOARD_LAYOUT_PATH = os.getenv(
+    "DASHBOARD_LAYOUT_PATH",
+    "/data/admin_dashboard.json" if _on_render else "./test_data/admin_dashboard.json",
+)

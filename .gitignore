@@ -30,3 +30,6 @@ user_table_backup.csv
 
 # Generated Guided Practice drafts (/mx-create-gp)
 gp_drafts/
+
+# Local admin dashboard layout
+test_data/admin_dashboard.json

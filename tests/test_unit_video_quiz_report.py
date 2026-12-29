@@ -133,6 +133,7 @@ class UnitVideoQuizReportPageTests(unittest.TestCase):
         for endpoint in (
             'question.list_questions_page', 'question.bulk_edit_page', 'question.upload_page',
             'qb.quiz_list_page', 'qb.assign_page', 'upload_jobs.jobs', 'upload_jobs.tokens',
+            'gp.gp_list_page',
         ):
             self.app.add_url_rule(f'/test/{endpoint}', endpoint, lambda: '')
         self.context = self.app.app_context()

@@ -11,6 +11,7 @@ import secrets
 from db import db
 from models import UserTable, UserWorks, MXWorks, MXWorkPacks, EmailMessage, DonePacks, ContactSubmission, Video, Interaction, AUnit, Quiz, MyWorkList, UserStreak, ParkedUnit, GPExercise
 from lms.utils import parse_email_content, update_work_with_result
+from lms.dashboard import MAX_LABEL_LENGTH, build_layout, dashboard_sections, write_layout
 
 logger = logging.getLogger(__name__)
 
@@ -1034,7 +1035,37 @@ def admin_home_new():
         return "Forbidden", 403
     if current_user.user_role == 'admin_new':
         session.setdefault('create_user_csrf', secrets.token_urlsafe(32))
-    return render_template("admin_new.html", create_user_csrf=session.get('create_user_csrf'))
+    sections = dashboard_sections(current_app.config.get('DASHBOARD_LAYOUT_PATH', ''),
+                                  current_user.user_role == 'admin_new')
+    return render_template("admin_new.html", create_user_csrf=session.get('create_user_csrf'),
+                           sections=sections, max_label_length=MAX_LABEL_LENGTH)
+
+
+def _valid_csrf(data):
+    expected = session.get('create_user_csrf')
+    supplied = data.get('csrf_token')
+    return (isinstance(expected, str) and isinstance(supplied, str)
+            and supplied.isascii() and secrets.compare_digest(expected, supplied))
+
+
+@lms_bp.route('/admin-new/layout', methods=['POST'])
+@login_required
+def save_dashboard_layout():
+    if not current_user.is_active or current_user.user_role != 'admin_new':
+        return jsonify(ok=False, error='Forbidden'), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error='Expected a JSON object.'), 400
+    if not _valid_csrf(data):
+        return jsonify(ok=False, error='Invalid request token. Reload the page and try again.'), 403
+    try:
+        write_layout(current_app.config['DASHBOARD_LAYOUT_PATH'], build_layout(data))
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    except OSError:
+        logger.exception('Could not save the dashboard layout')
+        return jsonify(ok=False, error='Could not save the layout.'), 500
+    return jsonify(ok=True)
 
 
 @lms_bp.route('/admin-new/users', methods=['POST'])
@@ -1046,10 +1077,7 @@ def create_user():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(ok=False, error='Expected a JSON object.'), 400
-    expected = session.get('create_user_csrf')
-    supplied = data.get('csrf_token')
-    if (not isinstance(expected, str) or not isinstance(supplied, str)
-            or not supplied.isascii() or not secrets.compare_digest(expected, supplied)):
+    if not _valid_csrf(data):
         return jsonify(ok=False, error='Invalid request token. Reload the page and try again.'), 403
 
     values = {}
