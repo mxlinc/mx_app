@@ -105,20 +105,25 @@
       <p class="text-muted">No units found. Create one from the Dashboard.</p>
     {% endif %}
 
+    {% if areas %}
+      <div class="d-flex justify-content-end mb-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="toggle-all-btn" onclick="toggleAllPanels()">Collapse all</button>
+      </div>
+    {% endif %}
+
     <div class="accordion" id="unitsAccordion">
       {% for area in areas %}
       {% set area_id = loop.index %}
       <div class="accordion-item border mb-2 rounded shadow-sm">
         <h2 class="accordion-header" id="heading-{{ area_id }}">
-          <button class="accordion-button {% if not loop.first %}collapsed{% endif %}" type="button"
+          <button class="accordion-button" type="button"
             data-bs-toggle="collapse" data-bs-target="#collapse-{{ area_id }}"
-            aria-expanded="{{ 'true' if loop.first else 'false' }}">
+            aria-expanded="true">
             {{ area }}
             <span class="area-count">({{ grouped[area]|length }} unit{{ 's' if grouped[area]|length != 1 }})</span>
           </button>
         </h2>
-        <div id="collapse-{{ area_id }}" class="accordion-collapse collapse {% if loop.first %}show{% endif %}"
-             data-bs-parent="#unitsAccordion">
+        <div id="collapse-{{ area_id }}" class="accordion-collapse collapse show">
           <div class="accordion-body p-2">
             {% for unit in grouped[area] %}
             <div class="unit-row" onclick="openUnit({{ unit.au_id }}, '{{ unit.au_name|e }}')">
@@ -220,6 +225,28 @@
     let sortable = null;
     let unitsChanged = false;
     const SELECTABLE_TYPES = ['video', 'quiz', 'interaction', 'gp'];
+
+    function anyPanelOpen() {
+      return document.querySelector('#unitsAccordion .accordion-button:not(.collapsed)') !== null;
+    }
+
+    function toggleAllPanels() {
+      const open = !anyPanelOpen();
+      document.querySelectorAll('#unitsAccordion .accordion-collapse').forEach(panel => {
+        const collapse = bootstrap.Collapse.getOrCreateInstance(panel, { toggle: false });
+        if (open) collapse.show(); else collapse.hide();
+      });
+    }
+
+    ['show.bs.collapse', 'hide.bs.collapse'].forEach(type => {
+      document.getElementById('unitsAccordion').addEventListener(type, () => {
+        // Bootstrap updates the header classes after this event fires.
+        setTimeout(() => {
+          const btn = document.getElementById('toggle-all-btn');
+          if (btn) btn.textContent = anyPanelOpen() ? 'Collapse all' : 'Expand all';
+        });
+      });
+    });
 
     function openUnit(auId, auName) {
       currentAuId = auId;
