@@ -159,6 +159,7 @@ class ValidationTests(unittest.TestCase):
         self.assert_error(step(1, inputs=['q_tens']), 'Q02', 'questions[1].inputs[1]', 'not used in any step')
         self.assert_error(step(0, prompt='Other'), 'Q02', 'questions[1].steps[0].prompt', 'checklist')
         self.assert_error(step(0, show=['missing']), 'Q02', 'questions[1].steps[0].show[0]', 'no element with id')
+        self.assert_error(step(0, quiet=True), 'Q02', 'questions[1].steps[0]', 'without a prompt')
         self.assert_error(step(0, arrow_from={'x': 999, 'y': 0}), 'Q02', 'questions[1].steps[0].arrow_from', 'outside')
         self.assert_error(lambda d: find_input(d, 'q_tens').pop('second_hint'), 'Q02', 'questions[1].inputs[0]', 'needs a second_hint')
         self.assert_error(lambda d: find_input(d, 'total').update({'second_hint': 'x'}), 'Q01', 'questions[0].inputs[2]', 'only for questions with steps')

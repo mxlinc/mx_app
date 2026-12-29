@@ -53,11 +53,11 @@
       },
       "steps": [
         {"ask": "How many times does 12 go into 15?", "inputs": ["q_tens"], "prompt": "How many times?", "arrow_from": {"x": 250, "y": 29}},
-        {"ask": "What do you get?\n12 × 1 = ?", "inputs": ["product1"], "prompt": "What do you get?", "arrow_from": {"x": 250, "y": 113}},
-        {"ask": "How much is left from 15?\nThen bring down the 6.", "inputs": ["bring_down"], "prompt": "How much is left?", "arrow_from": {"x": 250, "y": 159}, "show": ["subtract1"]},
+        {"ask": "12 × 1 = ?", "inputs": ["product1"], "prompt": "What do you get?", "arrow_from": {"x": 250, "y": 113}},
+        {"ask": "15 − 12 = ?\nThen bring down the 6.", "inputs": ["bring_down"], "prompt": "How much is left?", "arrow_from": {"x": 250, "y": 159}, "show": ["subtract1"]},
         {"ask": "How many times does 12 go into 36?", "inputs": ["q_ones"], "prompt": "How many times?", "arrow_from": {"x": 250, "y": 29}},
-        {"ask": "What do you get?\n12 × 3 = ?", "inputs": ["product2"], "prompt": "What do you get?", "arrow_from": {"x": 250, "y": 199}},
-        {"ask": "How much is left?\n36 − 36 = ?", "inputs": ["remainder"], "prompt": "How much is left?", "arrow_from": {"x": 250, "y": 244}, "show": ["subtract2"]}
+        {"ask": "12 × 3 = ?", "inputs": ["product2"], "prompt": "What do you get?", "arrow_from": {"x": 250, "y": 199}},
+        {"ask": "36 − 36 = ?", "inputs": ["remainder"], "prompt": "How much is left?", "arrow_from": {"x": 250, "y": 244}, "show": ["subtract2"]}
       ],
       "inputs": [
         {

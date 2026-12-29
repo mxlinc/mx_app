@@ -172,6 +172,8 @@ class _Checker:
                 used.add(input_id)
             if 'prompt' in step and step['prompt'] not in question.get('checklist', []):
                 self.error(qid, parts + ['prompt'], 'The prompt must be one of the lines in checklist.')
+            if 'prompt' in step and ('quiet' in step or 'skipped_note' in step):
+                self.error(qid, parts, 'quiet and skipped_note are only for steps without a prompt.')
             if 'visual' not in question and ('arrow_from' in step or 'show' in step):
                 self.error(qid, parts, 'arrow_from and show need a question visual.')
             elif view_box:

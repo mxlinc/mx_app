@@ -14,10 +14,10 @@ A document is valid only if it passes the JSON Schema **and** every rule in
 
 ```text
 { schema_version: "1.0", title, objectives?, questions: [question, …] }
-question = { id, objective?, instruction, visual?, content?, inputs: [input, …], steps?: [step, …], checklist? }
+question = { id, objective?, instruction, hide_instruction?, visual?, content?, inputs: [input, …], steps?: [step, …], checklist? }
 step     = { ask, inputs: [input id, …], prompt?, arrow_from?: {x, y}, show?: [svg id, …] }
 visual   = { description, svg }
-input    = { id, label, type, answers, default_hint, solution, hints?, second_hint?, overlay?,
+input    = { id, label, type, answers, default_hint, solution, hints?, second_hint?, overlay?, text_size?,
              tolerance?, mode?, proper?, options? }
 option   = { id, label, region? }
 hint     = { <one condition>, code, message }
@@ -32,27 +32,35 @@ hint     = { <one condition>, code, message }
     all answers are checked together, with numbered hints for wrong ones.
   - **Guided** (with `steps`): one step at a time, for work where each step builds on the
     previous one. See [Guided steps](#guided-steps).
+- Set `hide_instruction` to `true` when the diagram already states the problem, such as a long
+  division layout. Still write the `instruction`: screen readers and admin reports use it.
 - `objectives` and `objective` are informational and help reviewers map questions to goals.
 
 ## Guided steps
 
 Use `steps` for procedures such as long division or multi-digit multiplication. The player shows
-one question at a time with an arrow to the box, checks it as soon as every digit is typed, and
+one question at a time inside the highlighted line of the checklist, with an arrow to the box, checks it as soon as every digit is typed, and
 then moves on. Boxes of later steps stay hidden.
 
 | Key | Meaning |
 |---|---|
-| `ask` | The question for this step, for example `"How many times does 3 go into 7?"`. |
+| `ask` | The question for this step, for example `"How many times does 3 go into 7?"` or `"3 × 2 = ?"`. It appears under the `prompt`, so do not repeat the prompt in it. |
 | `inputs` | The boxes that answer it. Usually one; use two for "write 2, carry 4". |
-| `prompt` | The line of the question's `checklist` to highlight. The ticks restart when the prompts start again, so each round of a repeated procedure looks the same. |
+| `prompt` | The line of the question's `checklist` to highlight. A step without a prompt (such as writing the final answer) gets a highlighted line of its own below the checklist. The ticks restart when the prompts start again, so each round of a repeated procedure looks the same. |
 | `arrow_from` | Where the arrow starts, in viewBox units. It ends at the current box. Leave it out for no arrow. |
 | `show` | Ids of SVG elements that stay hidden until this step starts, such as a minus sign and its line. |
+| `quiet` | For a step without a `prompt`: `true` when the diagram and arrow already make the step clear. The `ask` is then only read aloud by screen readers. |
+| `skipped_note` | For a step without a `prompt`: a word beside the checklist lines this round did not need, such as `"No more digits"`. |
 
 - Every input belongs to exactly one step, and every input needs a `second_hint`.
 - **Three tries.** First wrong answer: the matching hint or `default_hint`. Second: `second_hint`,
   which should show the working ("3 × 2 = 6, and 3 × 3 = 9 is too big"). Third: the answer is
   filled in with its `solution`, and the student presses **Got it**. The box clears after each
   wrong answer, and repeating the same wrong answer counts as a new try.
+- Hints and shown answers appear directly under the question they are about, and "Correct!" appears
+  beside the question just answered.
+- Digits typed into an overlay are spaced one per column. When the box continues a printed line, such
+  as `72 ÷ 3 =`, set the input's `text_size` to that line's `font-size` so both parts match.
 - `content` lines appear only during the step that uses their input. Use one for a `choice` step.
 - Guided questions report completion, not a score. Admins also see how many answers had to be shown.
 - An `ask` may use earlier answers; students receive it only when they reach that step. Never put
@@ -64,8 +72,9 @@ then moves on. Boxes of later steps stay hidden.
 .\venv\Scripts\python.exe .github\skills\mx-create-gp\gp_tool.py long-division gp_drafts\division.json 36/2 65/5 72/3 --title "Long division"
 ```
 
-It supports a two-digit number divided by 2 to 9 with a two-digit answer, something left after the
-first round and no remainder. Generators live in [`gp/generators.py`](../gp/generators.py) and
+It supports a two-digit number divided by 2 to 9 with a two-digit answer and something left after the
+first round, with or without a remainder. When there are no more digits to bring down, the last
+number is labelled "left over" and the student writes the quotient, plus the remainder if there is one. Generators live in [`gp/generators.py`](../gp/generators.py) and
 return ordinary questions that can be edited afterwards.
 
 ## Input types

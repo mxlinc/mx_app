@@ -12,7 +12,7 @@ Run from the repository root with the project venv:
 ``long-division`` writes a guided GP from the numbers. ``play`` opens a GP in the real student player
 on this computer with a temporary in-memory database: nothing is saved and no other database is used.
 
-``upload`` needs MX_APP_URL (for example https://mx-app-mm.onrender.com) and MX_GP_UPLOAD_TOKEN
+``upload`` needs MX_APP_URL (for example https://mx-app.onrender.com) and MX_GP_UPLOAD_TOKEN
 (an upload token created by an admin_new user). The submission ID is derived from the document
 hash, so re-running an upload of the same document never creates a duplicate GP.
 """
@@ -196,7 +196,7 @@ def upload(doc):
 
 def play(doc, port):
     """Serve the real student player for this document from a temporary in-memory database."""
-    from flask import Flask, redirect
+    from flask import Flask, abort, redirect, request
     from flask_login import LoginManager, login_user
     from sqlalchemy.pool import StaticPool
 
@@ -210,13 +210,15 @@ def play(doc, port):
     app = Flask(__name__, template_folder=str(REPO_ROOT / 'templates'), static_folder=str(REPO_ROOT / 'static'))
     app.config.update(
         SECRET_KEY=uuid.uuid4().hex, SQLALCHEMY_DATABASE_URI='sqlite://', TEMPLATES_AUTO_RELOAD=True,
-        SESSION_COOKIE_NAME='gp_play', SEND_FILE_MAX_AGE_DEFAULT=0,
+        SESSION_COOKIE_NAME=f'gp_play_{port}', SEND_FILE_MAX_AGE_DEFAULT=0,
         SQLALCHEMY_ENGINE_OPTIONS={'poolclass': StaticPool, 'connect_args': {'check_same_thread': False},
                                    'execution_options': {'schema_translate_map': {GPExercise.__table__.schema: None}}},
     )
     db.init_app(app)
     login_manager = LoginManager(app)
     login_manager.user_loader(lambda user_id: db.session.get(UserTable, int(user_id)))
+    # A page left open from an earlier run is signed out; start it again instead of showing an error.
+    login_manager.unauthorized_handler(lambda: redirect('/play') if request.method == 'GET' else abort(401))
     for blueprint in (gp_bp, lms_bp, qb_bp, question_bp):
         app.register_blueprint(blueprint)
 

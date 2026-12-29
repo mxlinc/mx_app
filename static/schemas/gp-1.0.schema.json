@@ -178,6 +178,10 @@
         "label": {"$ref": "#/$defs/shortText"},
         "type": {"enum": ["integer", "decimal", "fraction", "mixed", "percent", "choice"]},
         "overlay": {"$ref": "#/$defs/rect"},
+        "text_size": {
+          "description": "Guided integer overlays: the size of the typed digits in viewBox units, to match text printed on the same line. Without it, digits are spaced out to fill the box, one per column.",
+          "type": "number", "exclusiveMinimum": 0
+        },
         "answers": {"type": "array", "minItems": 1, "maxItems": 10},
         "tolerance": {"type": "number", "minimum": 0},
         "mode": {"enum": ["equivalent", "simplest"]},
@@ -268,6 +272,14 @@
         "show": {
           "description": "SVG element ids hidden until this step starts.",
           "type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}
+        },
+        "quiet": {
+          "description": "For a step without a prompt: the question is read aloud but not shown, because the diagram makes it clear.",
+          "type": "boolean"
+        },
+        "skipped_note": {
+          "description": "For a step without a prompt: text beside the checklist lines this round did not need.",
+          "$ref": "#/$defs/shortText"
         }
       }
     },
@@ -280,6 +292,10 @@
         "id": {"$ref": "#/$defs/id"},
         "objective": {"$ref": "#/$defs/text"},
         "instruction": {"$ref": "#/$defs/text"},
+        "hide_instruction": {
+          "description": "Do not show the instruction because the diagram already states the problem. Screen readers and admin reports still use it.",
+          "type": "boolean"
+        },
         "steps": {
           "description": "Makes this a guided question: one step at a time, each checked as soon as it is filled.",
           "type": "array", "minItems": 1, "maxItems": 40, "items": {"$ref": "#/$defs/step"}

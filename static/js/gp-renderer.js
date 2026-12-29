@@ -13,9 +13,11 @@
  * The student fills every box and presses Next; all unresolved answers are checked together.
  * Each answer keeps its single retry: a first wrong answer gets its hint, a second is revealed.
  *
- * A guided question (one with "steps") asks one step at a time instead: only the current step's
+ * A guided question (one with "steps") asks one step at a time instead, inside the highlighted line
+ * of its checklist (or in a line of its own when the step has no prompt). Only the current step's
  * boxes are open, an arrow points at them, and they are checked as soon as they are filled. A wrong
  * answer clears the box; after two hints the answer is shown and the student presses "Got it".
+ * Hints and shown answers sit under the current question; "Correct!" sits beside the one just answered.
  *
  * Grading is always done by the server; this module only manages interaction.
  */
@@ -205,8 +207,10 @@
   }
 
   // Columns of digits: size and space the typed digits like the digits drawn in the diagram.
-  function digitStyle(rect, digits, viewBox) {
+  // With a text size they are written normally instead, to match text on the same line.
+  function digitStyle(rect, digits, viewBox, textSize) {
     const unit = 100 / viewBox[2];
+    if (textSize) return `font-size:${textSize * unit}cqw;width:100%;text-align:center;`;
     const size = Math.min(rect.height * 0.88, (rect.width / digits) * 1.2);
     const gap = rect.width / digits - size * 0.6;
     return `font-size:${size * unit}cqw;letter-spacing:${gap * unit}cqw;padding-left:${(gap / 2) * unit}cqw;` +
@@ -252,6 +256,7 @@
     const steps = question.steps ? question.steps.map(step => Object.assign({}, step)) : null;
     const guided = Boolean(steps);
     let paused = false;  // guided: an answer was just shown; "Got it" moves to the next step
+    let failed = false;  // the last check could not be saved
     const widgets = {};
     const state = {
       inputs: {},           // id -> {status: open|retry|resolved, outcome, tries, value, wrong}
@@ -264,18 +269,26 @@
     container.innerHTML = '';
     const root = el('div', { class: 'gp-question' + (guided ? ' gp-guided' : '') });
     container.appendChild(root);
-    root.appendChild(mathText('p', sentenceLines(question.instruction), { class: 'gp-instruction' }));
+    root.appendChild(mathText('p', sentenceLines(question.instruction),
+      { class: question.hide_instruction ? 'gp-visually-hidden' : 'gp-instruction' }));
 
     const panel = guided ? el('div', { class: 'gp-panel' }) : root;
-    const stepCount = el('div', { class: 'gp-step-count' });
-    const ask = el('div', { class: 'gp-ask', role: 'status', 'aria-live': 'polite' });
+    const announcer = el('div', { class: 'gp-visually-hidden', role: 'status', 'aria-live': 'polite' });
+    const ask = el('div', { class: 'gp-ask' });
     const checklist = el('ul', { class: 'gp-checklist' });
+    const ownLine = el('li', { class: 'gp-own-line' }, [el('div', { class: 'gp-prompt' })]);  // steps without a checklist prompt
+    // Guided: content lines, feedback and buttons, kept directly under the current question.
+    const slot = guided ? el('div', { class: 'gp-slot' }) : root;
     const arrow = el('div', { class: 'gp-arrow', 'aria-hidden': 'true' });
     const lines = [];     // guided: content lines, shown only with their step
     const holders = {};   // input id -> overlay element
     if (guided) {
-      panel.append(stepCount, ask);
-      (question.checklist || []).forEach(text => checklist.appendChild(mathText('li', text)));
+      (question.checklist || []).forEach(text => {
+        checklist.appendChild(el('li', {}, [mathText('div', text, { class: 'gp-prompt' })]));
+      });
+      checklist.appendChild(ownLine);
+      ownLine.appendChild(slot);
+      panel.append(announcer, checklist);
     }
 
     let visual = null;
@@ -303,12 +316,11 @@
         widget.digits = digitCount(input);
         widget.fields[0].inputMode = 'numeric';
         widget.fields[0].maxLength = widget.digits;
-        if (holders[input.id]) widget.fields[0].style.cssText = digitStyle(input.overlay, widget.digits, viewBox);
+        if (holders[input.id]) widget.fields[0].style.cssText = digitStyle(input.overlay, widget.digits, viewBox, input.text_size);
       }
     });
     if (guided) {
       if (visual) visual.appendChild(arrow);
-      if (checklist.childNodes.length) root.appendChild(checklist);
       root.appendChild(panel);
     }
 
@@ -343,15 +355,16 @@
         return match;
       });
       if (last < line.length) lineNode.appendChild(document.createTextNode(sentenceLines(line.slice(last))));
-      panel.appendChild(renderMath(lineNode));
+      slot.appendChild(renderMath(lineNode));
       lines.push({ node: lineNode, ids: ids });
     });
 
-    const feedback = el('div', { class: 'gp-feedback', role: 'status', 'aria-live': 'polite' });
+    // Guided feedback moves with the current question, so it is read out by the announcer instead.
+    const feedback = el('div', Object.assign({ class: 'gp-feedback' }, guided ? {} : { role: 'status', 'aria-live': 'polite' }));
     const nextButton = el('button', { type: 'button', class: 'gp-next', text: 'Next' });
     const actions = el('div', { class: 'gp-actions' }, [nextButton]);
-    panel.appendChild(feedback);
-    panel.appendChild(actions);
+    slot.appendChild(feedback);
+    slot.appendChild(actions);
 
     function inputDef(id) { return inputs.find(i => i.id === id); }
     function unresolved() { return inputs.filter(i => state.inputs[i.id].status !== 'resolved'); }
@@ -382,18 +395,36 @@
     function refreshGuided() {
       const index = Math.max(0, stepIndex() - (paused ? 1 : 0));
       const step = steps[index];
+      const progress = checklistProgress(question.checklist || [], steps, index);
+      const prompts = Array.from(checklist.children).slice(0, -1);
+      prompts.forEach((line, i) => {
+        line.dataset.state = i === progress.current ? 'current' : progress.done.includes(i) ? 'done'
+          : progress.current === -1 ? 'skipped' : '';
+        if (i === progress.current) line.setAttribute('aria-current', 'step'); else line.removeAttribute('aria-current');
+        const note = line.dataset.state === 'skipped' && steps[Math.min(index, steps.length - 1)].skipped_note;
+        if (note) line.firstChild.dataset.note = note; else delete line.firstChild.dataset.note;
+      });
+      ownLine.hidden = progress.current !== -1;
+      ownLine.dataset.state = !step ? 'solved' : step.quiet ? 'quiet' : 'current';
       const text = step ? step.ask || '' : '✓ You solved it!';
-      if (ask.dataset.text !== text) {
-        ask.dataset.text = text;
+      const line = prompts[progress.current] || ownLine;
+      if (ask.dataset.key !== `${index}:${text}`) {
+        ask.dataset.key = `${index}:${text}`;
         ask.textContent = text;
         renderMath(ask);
+        line.firstChild.appendChild(ask);
+        line.appendChild(slot);
       }
-      stepCount.textContent = step ? `Step ${index + 1} of ${steps.length}` : '';
-      const progress = checklistProgress(question.checklist || [], steps, index);
-      checklist.childNodes.forEach((line, i) => {
-        line.dataset.state = i === progress.current ? 'current' : progress.done.includes(i) ? 'done' : '';
-        if (i === progress.current) line.setAttribute('aria-current', 'step'); else line.removeAttribute('aria-current');
-      });
+      // "Correct!" belongs beside the question just answered, not the one now being asked.
+      const items = (state.feedback && state.feedback.items) || [];
+      const correct = items.some(item => item.kind === 'correct');
+      const praised = correct && step && index > 0 ? (question.checklist || []).indexOf(steps[index - 1].prompt) : -1;
+      prompts.forEach((prompt, i) => { if (i === praised) prompt.dataset.praise = ''; else delete prompt.dataset.praise; });
+      const spoken = plainLabel([
+        ...items.map(item => (item.kind === 'correct' ? 'Correct!' : item.message || item.solution)),
+        step && step.prompt, text,
+      ].filter(Boolean).join(' '));
+      if (announcer.textContent !== spoken) announcer.textContent = spoken;
 
       const inStep = id => Boolean(step && step.inputs.includes(id));
       inputs.forEach(input => {
@@ -444,8 +475,10 @@
       });
       nextButton.disabled = Boolean(busy.check || busy.next || (!state.question_done && !paused && !allFilled()));
       if (guided) {
-        nextButton.textContent = state.question_done ? 'Next' : paused ? 'Got it' : 'Check';
-        actions.hidden = !state.question_done && !paused && (Boolean(busy.check) || !allFilled());
+        // Whole numbers check themselves, so a button here would only flash up between digits.
+        const needsButton = failed || !current().every(i => widgets[i.id].digits);
+        nextButton.textContent = state.question_done ? 'Next' : paused ? 'Got it' : failed ? 'Try again' : 'Check';
+        actions.hidden = !state.question_done && !paused && (Boolean(busy.check) || !needsButton || !allFilled());
         refreshGuided();
       }
     }
@@ -468,19 +501,19 @@
     function showFeedback(fb) {
       state.feedback = fb;
       feedback.innerHTML = '';
-      const items = (fb && fb.items) || [];
+      root.querySelectorAll('.gp-badge').forEach(badge => badge.remove());
+      const items = ((fb && fb.items) || []).filter(item => !guided || item.kind !== 'correct');
       if (!items.length && !(fb && fb.error)) { delete feedback.dataset.kind; return; }
       const kinds = items.map(item => item.kind);
       feedback.dataset.kind = ['guidance', 'hint', 'solution'].find(k => kinds.includes(k)) || 'correct';
       const labelled = guided ? steps.some(s => s.inputs.length > 1 && items.some(item => s.inputs.includes(item.input)))
         : inputs.length > 1;
-      root.querySelectorAll('.gp-badge').forEach(badge => badge.remove());
       let number = 0;
       items.forEach(item => {
         const row = el('div', { class: 'gp-feedback-item', 'data-kind': item.kind });
         const def = item.input && inputDef(item.input);
         if (item.kind === 'correct') {
-          row.appendChild(el('span', { class: 'gp-feedback-title', text: guided && !state.question_done ? '✓ Correct. Keep going!' : '✓ Correct.' }));
+          row.appendChild(el('span', { class: 'gp-feedback-title', text: '✓ Correct.' }));
         } else {
           if (labelled && def) {
             // The same number marks the box and its hint below.
@@ -593,12 +626,14 @@
         return;
       }
       busy.check = true;
+      failed = false;
       refresh();
       let res;
       try {
         res = await opts.check(entries);
       } catch (err) {
         busy.check = false;
+        failed = true;
         showFeedback(Object.assign({}, state.feedback, { error: errorMessage(err) }));
         refresh();
         return;
@@ -670,6 +705,17 @@
         });
       });
     });
+
+    // Guided: an answer with too few digits is checked with Enter, or by leaving the box, which is
+    // also what "Done" on a tablet keyboard does. Switching to another window does not count.
+    if (guided) {
+      root.addEventListener('focusout', event => {
+        const to = event.relatedTarget;
+        if (paused || state.question_done || busy.check || !document.hasFocus()) return;
+        if (to && (to.closest('a, button') || current().some(i => widgets[i.id].root.contains(to)))) return;
+        if (current().every(i => widgets[i.id].digits) && allFilled()) onNext();
+      });
+    }
 
     function applyState(saved) {
       if (!saved || !saved.inputs) return;

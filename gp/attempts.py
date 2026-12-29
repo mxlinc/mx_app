@@ -23,8 +23,8 @@ from gp.service import GPError
 from gp.svg import sanitize_svg
 
 STUDENT_ROLES = ('student_new', 'new')
-PUBLIC_INPUT_KEYS = ('id', 'label', 'type', 'overlay')
-PUBLIC_QUESTION_KEYS = ('id', 'instruction', 'checklist', 'visual', 'content')
+PUBLIC_INPUT_KEYS = ('id', 'label', 'type', 'overlay', 'text_size')
+PUBLIC_QUESTION_KEYS = ('id', 'instruction', 'hide_instruction', 'checklist', 'visual', 'content')
 
 
 def _now():

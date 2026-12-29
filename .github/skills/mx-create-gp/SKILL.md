@@ -149,7 +149,7 @@ Key rules that are easy to get wrong:
    .\venv\Scripts\python.exe .github\skills\mx-create-gp\gp_tool.py upload gp_drafts\<slug>.json
    ```
 
-   It requires `MX_APP_URL` (for example `https://mx-app-mm.onrender.com`) and
+   It requires `MX_APP_URL` (for example `https://mx-app.onrender.com`) and
    `MX_GP_UPLOAD_TOKEN` (a token from **Admin → Question upload tokens**, created by an
    `admin_new` user). If either is missing, stop and ask the user to set them; never print,
    store or commit the token. Re-uploading an unchanged document returns the same GP code.

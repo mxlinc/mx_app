@@ -165,7 +165,7 @@ class GPStudentTests(unittest.TestCase):
                          ('retry', '$12 \\times 1 = 12$, and $12 \\times 2 = 24$ is too big.'))
         third = self.check('Q02', {'q_tens': '5'}).json['result']
         self.assertEqual((third['results']['q_tens']['status'], third['results']['q_tens']['answer']), ('revealed', 1))
-        self.assertEqual(third['step'], {'index': 1, 'ask': 'What do you get?\n12 × 1 = ?'})
+        self.assertEqual(third['step'], {'index': 1, 'ask': '12 × 1 = ?'})
         saved = GPResponse.query.filter_by(input_id='q_tens').order_by(GPResponse.try_number).all()
         self.assertEqual([(r.try_number, r.mistake_code, r.outcome) for r in saved],
                          [(1, 'OVERESTIMATE', None), (2, 'OVERESTIMATE', None), (3, None, 'incorrect')])

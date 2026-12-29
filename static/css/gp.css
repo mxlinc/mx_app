@@ -139,26 +139,45 @@
 .gp-option[data-state="selected"] { background: rgba(31, 95, 191, 0.08); }
 .gp-actions[hidden] { display: none; }
 
-/* Guided steps: diagram on the left; checklist and the current question on the right. */
+/* Guided steps: diagram on the left; checklist, with the current question inside it, on the right. */
 .gp-guided {
-  display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); grid-template-rows: auto auto 1fr;
-  grid-template-areas: "title title" "visual list" "visual panel"; column-gap: 2.5rem;
+  display: grid; grid-template-columns: minmax(0, 21rem) minmax(0, 1fr);
+  grid-template-areas: "title title" "visual panel"; column-gap: 2rem;
 }
 .gp-guided .gp-instruction { grid-area: title; }
 .gp-guided .gp-visual { grid-area: visual; container-type: inline-size; margin: 0; align-self: start; }
 .gp-guided .gp-panel { grid-area: panel; }
 .gp-guided [hidden] { display: none; }
 
-.gp-checklist { grid-area: list; list-style: none; margin: 0 0 1.5rem; padding: 0; font-size: 1.05rem; line-height: 1.5; }
-.gp-checklist li { padding: 0.15rem 0.6rem; margin-bottom: 0.25rem; color: var(--gp-muted); border-radius: 4px; }
-.gp-checklist li::before { content: "○"; display: inline-block; width: 1.5em; }
-.gp-checklist li[data-state="done"]::before { content: "✓"; color: var(--gp-correct); font-weight: 700; }
-.gp-checklist li[data-state="current"] { background: #ffec3d; color: var(--gp-ink); font-weight: 700; }
-.gp-checklist li[data-state="current"]::before { content: "➜"; }
-
-.gp-step-count { color: var(--gp-muted); font-size: 0.95rem; }
-.gp-ask { font-size: 1.6rem; font-weight: 700; line-height: 1.35; white-space: pre-line; }
-.gp-guided .gp-feedback { margin-top: 1rem; font-size: 1.15rem; line-height: 1.5; }
+.gp-checklist { list-style: none; margin: 0; padding: 0; font-size: 1.15rem; line-height: 1.5; }
+.gp-checklist li { margin-bottom: 0.3rem; }
+.gp-prompt { position: relative; padding: 0.3rem 0.8rem 0.3rem 2.4rem; color: var(--gp-muted); border-radius: 6px; }
+.gp-prompt::before { content: "○"; position: absolute; left: 0.8rem; }
+li[data-state="done"] > .gp-prompt::before, li[data-praise] > .gp-prompt::before { content: "✓"; color: var(--gp-correct); font-weight: 700; }
+li[data-praise] > .gp-prompt::after { content: "Correct!"; margin-left: 0.7rem; color: var(--gp-correct); font-weight: 700; }
+li[data-state="skipped"]:not([data-praise]) > .gp-prompt::before { content: "–"; }
+li[data-state="current"] > .gp-prompt { background: #ffec3d; color: var(--gp-ink); font-weight: 700; padding-top: 0.6rem; padding-bottom: 0.7rem; }
+li[data-state="current"] > .gp-prompt::before { content: "➜"; }
+.gp-checklist li.gp-own-line { margin-top: 0.7rem; }
+.gp-own-line > .gp-prompt { padding-left: 0.8rem; }
+.gp-checklist .gp-own-line > .gp-prompt::before { content: none; }
+.gp-prompt[data-note]::after { content: attr(data-note); margin-left: 0.7rem; font-weight: 700; }
+.gp-own-line[data-state="quiet"] > .gp-prompt { display: none; }
+.gp-slot .gp-actions { margin: 0.8rem 0; }
+.gp-own-line[data-state="solved"] .gp-actions { margin-top: 2.5rem; text-align: right; }
+.gp-slot .gp-line { margin: 0.7rem 0; }
+.gp-ask { color: #b3001b; font-size: 1.4rem; font-weight: 700; line-height: 1.35; white-space: pre-line; }
+.gp-own-line[data-state="solved"] .gp-ask { color: var(--gp-correct); }
+/* The hint hangs from the yellow line, so question and hint read as one block. */
+.gp-guided .gp-feedback {
+  margin: -6px 0 0.7rem; padding: calc(0.6rem + 6px) 0.9rem 0.7rem; font-size: 1.1rem; line-height: 1.5;
+  background: #fff; border: 2px solid var(--gp-line); border-top: 0; border-radius: 0 0 6px 6px;
+}
+.gp-guided .gp-prompt { z-index: 1; }
+.gp-guided .gp-own-line[data-state="quiet"] .gp-feedback { margin-top: 0; padding-top: 0.6rem; border-top-style: solid; border-top-width: 2px; border-radius: 6px; }
+.gp-guided .gp-feedback[data-kind="hint"] { border-color: var(--gp-wrong); background: #fff7f6; }
+.gp-guided .gp-feedback[data-kind="solution"] { border-color: var(--gp-reveal); background: #fffaf0; }
+.gp-guided .gp-feedback[data-kind="guidance"] { border-color: var(--gp-focus); }
 
 .gp-arrow { position: absolute; inset: 0; pointer-events: none; }
 .gp-arrow > svg { display: block; width: 100%; height: 100%; }
@@ -196,7 +215,10 @@
   }
   .gp-guided .gp-visual { order: 2; align-self: center; }
   .gp-guided .gp-overlay { scroll-margin: 14rem 0 3rem; }
-  .gp-checklist { order: 3; margin-top: 1rem; }
-  .gp-ask { font-size: 1.3rem; }
-  .gp-guided .gp-feedback { margin-top: 0.6rem; padding: 0.5rem 0.75rem; font-size: 1.05rem; }
+  /* Only the current line and the one just answered, so the diagram and the keyboard both fit. */
+  .gp-checklist li:not([data-state="current"]):not(.gp-own-line):not([data-praise]):not(:has([data-note])) { display: none; }
+  .gp-checklist:has(.gp-own-line[data-state="solved"]) li:not(.gp-own-line) { display: none; }
+  .gp-checklist li.gp-own-line { margin-top: 0; }
+  .gp-ask { font-size: 1.25rem; }
+  .gp-guided .gp-feedback { font-size: 1.05rem; margin-bottom: 0.2rem; }
 }
